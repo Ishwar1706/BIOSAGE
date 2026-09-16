@@ -1,0 +1,786 @@
+# ===========================================================================
+# METRIC RELATIONS — the causal DAG.
+#
+# This file IS the reasoning substrate. Multi-metric reasoning in BioSage is a
+# bounded path search over these edges, so a recommendation's justification is
+# a traversal the system can show, not a claim the LLM invented.
+#
+# Fields:
+#   strength     0..1 edge weight; path strength = product of edge strengths
+#   lag_months   propagation delay, used to derive short/medium/long horizons
+#   mechanism    prose, surfaced verbatim in the user-facing causal chain
+#   evidence     corpus document keys backing this edge
+# ===========================================================================
+
+# ---- Soil carbon as the central hub --------------------------------------
+- source: soil_organic_carbon
+  target: aggregate_stability
+  direction: increases
+  strength: 0.80
+  lag_months: 18
+  confidence: 0.88
+  mechanism: Organic matter supplies the polysaccharide and fungal-hyphae glues
+    that bind mineral particles into stable crumbs.
+  evidence: [fao_recarbonizing, fao_soil_status]
+
+- source: soil_organic_carbon
+  target: water_holding_capacity
+  direction: increases
+  strength: 0.72
+  lag_months: 24
+  confidence: 0.85
+  mechanism: Organic matter holds several times its own mass in water and
+    creates the mesopore network that retains plant-available moisture.
+  evidence: [fao_recarbonizing, soc_water_meta]
+
+- source: soil_organic_carbon
+  target: soil_microbial_diversity
+  direction: increases
+  strength: 0.75
+  lag_months: 12
+  confidence: 0.82
+  mechanism: Carbon is the energy substrate for heterotrophic soil microbes;
+    more and more varied carbon inputs support more functional guilds.
+  evidence: [fao_recarbonizing, ipbes_land_degradation]
+
+- source: soil_organic_carbon
+  target: nitrogen_availability
+  direction: increases
+  strength: 0.60
+  lag_months: 18
+  confidence: 0.78
+  mechanism: Organic matter is the main reservoir of mineralisable nitrogen and
+    raises cation exchange capacity, reducing leaching losses.
+  evidence: [fao_recarbonizing]
+
+- source: soil_organic_carbon
+  target: soil_fauna_abundance
+  direction: increases
+  strength: 0.68
+  lag_months: 18
+  confidence: 0.75
+  mechanism: Detritivores are food-limited; organic residue inputs directly
+    raise earthworm and collembola populations.
+  evidence: [soil_fauna_meta, ipbes_land_degradation]
+
+- source: soil_organic_carbon
+  target: carbon_sequestration_rate
+  direction: increases
+  strength: 0.85
+  lag_months: 12
+  confidence: 0.9
+  mechanism: Accumulating soil carbon is itself the sequestration flux until
+    the stock approaches a new equilibrium.
+  evidence: [fao_gsocseq, ipcc_srccl_ch6]
+
+# ---- Aggregate stability -> hydrology ------------------------------------
+- source: aggregate_stability
+  target: infiltration_rate
+  direction: increases
+  strength: 0.78
+  lag_months: 12
+  confidence: 0.85
+  mechanism: Stable aggregates resist slaking and surface sealing, keeping
+    macropores open so rain enters instead of running off.
+  evidence: [fao_soil_status, soc_water_meta]
+
+- source: aggregate_stability
+  target: soil_erosion_rate
+  direction: decreases
+  strength: 0.74
+  lag_months: 12
+  confidence: 0.84
+  mechanism: Aggregates that survive raindrop impact are not detached and
+    transported.
+  evidence: [fao_soil_status, erosion_review]
+
+- source: infiltration_rate
+  target: groundwater_recharge
+  direction: increases
+  strength: 0.65
+  lag_months: 24
+  confidence: 0.76
+  mechanism: Water that infiltrates beyond the root zone becomes deep
+    percolation to the aquifer.
+  evidence: [watershed_india]
+
+- source: infiltration_rate
+  target: soil_moisture
+  direction: increases
+  strength: 0.70
+  lag_months: 6
+  confidence: 0.82
+  mechanism: More of each rainfall event is captured in the profile rather than
+    lost as overland flow.
+  evidence: [soc_water_meta]
+
+- source: infiltration_rate
+  target: soil_erosion_rate
+  direction: decreases
+  strength: 0.66
+  lag_months: 6
+  confidence: 0.8
+  mechanism: Reduced overland flow means reduced detachment and transport
+    energy at the surface.
+  evidence: [erosion_review]
+
+# ---- Water -> drought and biology ----------------------------------------
+- source: water_holding_capacity
+  target: drought_resilience
+  direction: increases
+  strength: 0.80
+  lag_months: 12
+  confidence: 0.86
+  mechanism: Stored plant-available water buffers the gap between rainfall
+    events, extending the number of days crops and native plants stay above
+    wilting point.
+  evidence: [soc_water_meta, ipcc_srccl_ch6]
+
+- source: soil_moisture
+  target: drought_resilience
+  direction: increases
+  strength: 0.62
+  lag_months: 3
+  confidence: 0.8
+  mechanism: Higher antecedent moisture delays the onset of physiological
+    stress during a dry spell.
+  evidence: [soc_water_meta]
+
+- source: drought_resilience
+  target: plant_species_richness
+  direction: increases
+  strength: 0.58
+  lag_months: 36
+  confidence: 0.7
+  mechanism: Reliable moisture allows drought-intolerant species to persist
+    through dry years instead of being filtered out of the community.
+  evidence: [ipbes_global, dryland_restoration]
+
+- source: drought_resilience
+  target: yield_stability
+  direction: increases
+  strength: 0.72
+  lag_months: 24
+  confidence: 0.8
+  mechanism: Most inter-annual yield variance in rainfed systems comes from dry
+    spells at flowering; buffering those flattens the variance.
+  evidence: [ipcc_srccl_ch6, dryland_restoration]
+
+- source: drought_resilience
+  target: floral_resource_continuity
+  direction: increases
+  strength: 0.52
+  lag_months: 24
+  confidence: 0.65
+  mechanism: Moisture-stressed plants abort flowering; a buffered water supply
+    keeps bloom periods complete and predictable rather than truncated.
+  evidence: [pollinator_forage_meta, dryland_restoration]
+
+- source: groundwater_recharge
+  target: drought_resilience
+  direction: increases
+  strength: 0.48
+  lag_months: 36
+  confidence: 0.65
+  mechanism: A recovering water table sustains dry-season baseflow and shallow
+    wells, extending the buffer beyond the soil profile.
+  evidence: [watershed_india]
+
+# ---- Diversity and structure -> biodiversity -----------------------------
+- source: crop_diversity
+  target: floral_resource_continuity
+  direction: increases
+  strength: 0.76
+  lag_months: 6
+  confidence: 0.82
+  mechanism: Species with different phenologies fill the nectar and pollen gaps
+    that a single-crop bloom window leaves open.
+  evidence: [pollinator_forage_meta, diversification_meta]
+
+- source: crop_diversity
+  target: natural_pest_control
+  direction: increases
+  strength: 0.62
+  lag_months: 12
+  confidence: 0.74
+  mechanism: Diversified plantings sustain alternative prey and shelter for
+    predators and parasitoids between pest outbreaks.
+  evidence: [diversification_meta]
+
+- source: crop_diversity
+  target: soil_microbial_diversity
+  direction: increases
+  strength: 0.58
+  lag_months: 24
+  confidence: 0.72
+  mechanism: Different root exudate profiles select for different rhizosphere
+    communities, raising overall microbial diversity.
+  evidence: [diversification_meta, fao_recarbonizing]
+
+- source: crop_diversity
+  target: yield_stability
+  direction: increases
+  strength: 0.55
+  lag_months: 24
+  confidence: 0.72
+  mechanism: Portfolio effect - species respond differently to the same weather
+    shock, so aggregate output varies less than any single crop.
+  evidence: [diversification_meta]
+
+- source: floral_resource_continuity
+  target: pollinator_abundance
+  direction: increases
+  strength: 0.82
+  lag_months: 12
+  confidence: 0.85
+  mechanism: Pollinator populations are limited by the longest forage gap in
+    the season, not by peak nectar availability. Closing that gap is what
+    raises abundance.
+  evidence: [pollinator_forage_meta, ipbes_pollinators]
+
+- source: structural_habitat_complexity
+  target: bird_species_richness
+  direction: increases
+  strength: 0.74
+  lag_months: 36
+  confidence: 0.8
+  mechanism: Vertical layering supplies distinct nesting, perching and foraging
+    niches that flat systems cannot.
+  evidence: [ipbes_global, agroforestry_biodiversity]
+
+- source: structural_habitat_complexity
+  target: natural_pest_control
+  direction: increases
+  strength: 0.60
+  lag_months: 24
+  confidence: 0.72
+  mechanism: Overwintering refuge and undisturbed strata allow predator
+    populations to persist across the cropping cycle.
+  evidence: [agroforestry_biodiversity, diversification_meta]
+
+- source: structural_habitat_complexity
+  target: functional_diversity
+  direction: increases
+  strength: 0.66
+  lag_months: 36
+  confidence: 0.72
+  mechanism: More niche axes present means more distinct ecological roles can
+    be occupied.
+  evidence: [ipbes_global]
+
+- source: canopy_cover
+  target: structural_habitat_complexity
+  direction: increases
+  strength: 0.70
+  lag_months: 48
+  confidence: 0.8
+  mechanism: Woody strata add the canopy and sub-canopy layers absent from
+    herbaceous systems.
+  evidence: [agroforestry_biodiversity]
+
+- source: canopy_cover
+  target: microclimate_buffering
+  direction: increases
+  strength: 0.72
+  lag_months: 36
+  confidence: 0.82
+  mechanism: Shade and wind reduction lower vapour pressure deficit and peak
+    surface temperature beneath the canopy.
+  evidence: [agroforestry_biodiversity, ipcc_srccl_ch6]
+
+- source: canopy_cover
+  target: soil_organic_carbon
+  direction: increases
+  strength: 0.58
+  lag_months: 48
+  confidence: 0.76
+  mechanism: Litterfall and deep root turnover add carbon at depths annual
+    crops never reach.
+  evidence: [fao_recarbonizing, agroforestry_biodiversity]
+
+- source: microclimate_buffering
+  target: pollinator_abundance
+  direction: increases
+  strength: 0.48
+  lag_months: 24
+  confidence: 0.62
+  mechanism: Many wild bees stop foraging above threshold temperatures; shaded
+    corridors extend the daily activity window in hot regions.
+  evidence: [ipbes_pollinators, agroforestry_biodiversity]
+
+- source: microclimate_buffering
+  target: soil_moisture
+  direction: increases
+  strength: 0.55
+  lag_months: 12
+  confidence: 0.74
+  mechanism: Lower surface temperature and wind speed cut direct soil
+    evaporation.
+  evidence: [ipcc_srccl_ch6]
+
+- source: vegetation_cover
+  target: soil_erosion_rate
+  direction: decreases
+  strength: 0.80
+  lag_months: 6
+  confidence: 0.88
+  mechanism: Cover intercepts raindrop energy before it reaches bare soil, the
+    dominant control on sheet erosion.
+  evidence: [erosion_review, fao_soil_status]
+
+- source: vegetation_cover
+  target: soil_organic_carbon
+  direction: increases
+  strength: 0.62
+  lag_months: 30
+  confidence: 0.78
+  mechanism: Continuous living cover means continuous root exudation and
+    residue return rather than a bare fallow carbon deficit.
+  evidence: [fao_recarbonizing, cover_crop_meta]
+
+- source: vegetation_cover
+  target: infiltration_rate
+  direction: increases
+  strength: 0.58
+  lag_months: 12
+  confidence: 0.76
+  mechanism: Root channels and surface residue prevent crust formation and
+    create preferential flow paths.
+  evidence: [cover_crop_meta]
+
+- source: plant_species_richness
+  target: pollinator_abundance
+  direction: increases
+  strength: 0.70
+  lag_months: 24
+  confidence: 0.8
+  mechanism: More flowering species means more complementary reward types and
+    corolla morphologies, supporting more pollinator guilds.
+  evidence: [ipbes_pollinators, pollinator_forage_meta]
+
+- source: plant_species_richness
+  target: functional_diversity
+  direction: increases
+  strength: 0.64
+  lag_months: 24
+  confidence: 0.76
+  mechanism: Richness is a prerequisite - though not a guarantee - for a wider
+    spread of functional traits.
+  evidence: [ipbes_global]
+
+- source: pollinator_abundance
+  target: yield_stability
+  direction: increases
+  strength: 0.50
+  lag_months: 12
+  confidence: 0.7
+  mechanism: For insect-dependent crops, a diverse pollinator community
+    stabilises fruit set across weather conditions that any single species
+    cannot forage in.
+  evidence: [ipbes_pollinators]
+
+- source: natural_pest_control
+  target: pesticide_load
+  direction: decreases
+  strength: 0.58
+  lag_months: 24
+  confidence: 0.7
+  mechanism: Effective biological suppression lowers the economic threshold
+    crossings that trigger spraying.
+  evidence: [diversification_meta, ipm_review]
+
+- source: soil_microbial_diversity
+  target: plant_species_richness
+  direction: increases
+  strength: 0.52
+  lag_months: 36
+  confidence: 0.66
+  mechanism: Mycorrhizal networks and reduced soil-borne pathogen dominance let
+    a wider set of plant species establish.
+  evidence: [ipbes_land_degradation]
+
+- source: soil_microbial_diversity
+  target: nitrogen_availability
+  direction: increases
+  strength: 0.55
+  lag_months: 18
+  confidence: 0.72
+  mechanism: A diverse decomposer and diazotroph community mineralises and
+    fixes nitrogen more steadily across conditions.
+  evidence: [fao_recarbonizing]
+
+- source: soil_fauna_abundance
+  target: infiltration_rate
+  direction: increases
+  strength: 0.56
+  lag_months: 18
+  confidence: 0.72
+  mechanism: Anecic earthworm burrows are continuous vertical macropores that
+    can dominate field-scale infiltration.
+  evidence: [soil_fauna_meta]
+
+- source: soil_fauna_abundance
+  target: soil_organic_carbon
+  direction: increases
+  strength: 0.45
+  lag_months: 24
+  confidence: 0.64
+  mechanism: Fauna fragment and bury residues, moving carbon into
+    aggregate-protected pools rather than leaving it to oxidise at the surface.
+  evidence: [soil_fauna_meta]
+
+- source: soil_fauna_abundance
+  target: bird_species_richness
+  direction: increases
+  strength: 0.44
+  lag_months: 24
+  confidence: 0.62
+  mechanism: Ground-feeding insectivores are prey-limited; invertebrate biomass
+    is a direct constraint on their density.
+  evidence: [agroforestry_biodiversity]
+
+# ---- Fragmentation and connectivity --------------------------------------
+- source: habitat_fragmentation
+  target: landscape_connectivity
+  direction: decreases
+  strength: 0.82
+  lag_months: 0
+  confidence: 0.88
+  mechanism: Fragmentation is definitionally the loss of continuity between
+    habitat patches.
+  evidence: [ipbes_global, fragmentation_review]
+
+- source: habitat_fragmentation
+  target: pollinator_abundance
+  direction: decreases
+  strength: 0.60
+  lag_months: 24
+  confidence: 0.75
+  mechanism: Most wild bees forage within a few hundred metres of their nest;
+    beyond that radius crop area is functionally unpollinated and populations
+    cannot recolonise after local extinction.
+  evidence: [ipbes_pollinators, fragmentation_review]
+
+- source: habitat_fragmentation
+  target: bird_species_richness
+  direction: decreases
+  strength: 0.58
+  lag_months: 36
+  confidence: 0.74
+  mechanism: Small isolated patches carry edge effects and sub-viable
+    populations for interior specialists.
+  evidence: [fragmentation_review]
+
+- source: landscape_connectivity
+  target: plant_species_richness
+  direction: increases
+  strength: 0.50
+  lag_months: 48
+  confidence: 0.66
+  mechanism: Connectivity restores seed and pollen flow, countering genetic
+    isolation and local extinction debt.
+  evidence: [fragmentation_review, ipbes_global]
+
+- source: landscape_connectivity
+  target: functional_diversity
+  direction: increases
+  strength: 0.46
+  lag_months: 48
+  confidence: 0.62
+  mechanism: Mobile-link species that provide dispersal and pollination
+    functions require traversable landscapes.
+  evidence: [ipbes_global]
+
+# ---- Human pressures ------------------------------------------------------
+- source: tillage_intensity
+  target: soil_organic_carbon
+  direction: decreases
+  strength: 0.68
+  lag_months: 24
+  confidence: 0.82
+  mechanism: Tillage breaks aggregates and exposes physically protected carbon
+    to microbial oxidation.
+  evidence: [fao_recarbonizing, conservation_tillage_meta]
+
+- source: tillage_intensity
+  target: soil_fauna_abundance
+  direction: decreases
+  strength: 0.70
+  lag_months: 6
+  confidence: 0.8
+  mechanism: Mechanical disturbance destroys earthworm burrow systems and
+    directly kills macrofauna.
+  evidence: [soil_fauna_meta, conservation_tillage_meta]
+
+- source: tillage_intensity
+  target: aggregate_stability
+  direction: decreases
+  strength: 0.66
+  lag_months: 12
+  confidence: 0.8
+  mechanism: Shear forces disrupt the aggregate hierarchy faster than biology
+    can rebuild it.
+  evidence: [conservation_tillage_meta]
+
+- source: pesticide_load
+  target: pollinator_abundance
+  direction: decreases
+  strength: 0.70
+  lag_months: 6
+  confidence: 0.8
+  mechanism: Direct mortality plus sub-lethal effects on navigation and
+    foraging efficiency in wild bees.
+  evidence: [ipbes_pollinators, ipm_review]
+
+- source: pesticide_load
+  target: natural_pest_control
+  direction: decreases
+  strength: 0.66
+  lag_months: 6
+  confidence: 0.78
+  mechanism: Broad-spectrum products suppress predators and parasitoids harder
+    than pests, which rebound faster - the classic resurgence trap.
+  evidence: [ipm_review]
+
+- source: pesticide_load
+  target: water_quality
+  direction: decreases
+  strength: 0.60
+  lag_months: 6
+  confidence: 0.76
+  mechanism: Residues move to surface water in runoff and to groundwater by
+    leaching.
+  evidence: [ipm_review, watershed_india]
+
+- source: fertilizer_runoff
+  target: water_quality
+  direction: decreases
+  strength: 0.70
+  lag_months: 6
+  confidence: 0.82
+  mechanism: Nitrate and phosphate loading drives eutrophication and
+    nitrate contamination of drinking water.
+  evidence: [watershed_india]
+
+- source: fertilizer_runoff
+  target: plant_species_richness
+  direction: decreases
+  strength: 0.52
+  lag_months: 24
+  confidence: 0.7
+  mechanism: Nutrient enrichment favours a few fast-growing competitors that
+    exclude stress-tolerant specialists - the classic eutrophication-driven
+    richness decline.
+  evidence: [ipbes_global]
+
+- source: grazing_pressure
+  target: vegetation_cover
+  direction: decreases
+  strength: 0.72
+  lag_months: 6
+  confidence: 0.82
+  mechanism: Offtake above regrowth capacity progressively strips the cover
+    layer.
+  evidence: [dryland_restoration, ipbes_land_degradation]
+
+- source: grazing_pressure
+  target: aggregate_stability
+  direction: decreases
+  strength: 0.54
+  lag_months: 12
+  confidence: 0.72
+  mechanism: Hoof compaction and trampling collapse surface structure.
+  evidence: [dryland_restoration]
+
+- source: grazing_pressure
+  target: plant_species_richness
+  direction: decreases
+  strength: 0.50
+  lag_months: 24
+  confidence: 0.66
+  mechanism: Continuous heavy grazing filters the community toward a few
+    unpalatable or grazing-tolerant species. Note the relationship is
+    hump-shaped - light grazing can raise richness.
+  evidence: [dryland_restoration]
+
+- source: deforestation_rate
+  target: canopy_cover
+  direction: decreases
+  strength: 0.88
+  lag_months: 0
+  confidence: 0.9
+  mechanism: Direct removal of woody biomass.
+  evidence: [ipbes_global]
+
+- source: deforestation_rate
+  target: habitat_fragmentation
+  direction: increases
+  strength: 0.74
+  lag_months: 12
+  confidence: 0.84
+  mechanism: Clearance typically proceeds in patches, perforating and then
+    dissecting continuous habitat.
+  evidence: [fragmentation_review, ipbes_global]
+
+- source: fire_frequency
+  target: soil_organic_carbon
+  direction: decreases
+  strength: 0.56
+  lag_months: 12
+  confidence: 0.68
+  mechanism: Repeated burning volatilises surface litter carbon faster than it
+    is replaced.
+  evidence: [dryland_restoration]
+
+- source: soil_erosion_rate
+  target: soil_organic_carbon
+  direction: decreases
+  strength: 0.64
+  lag_months: 24
+  confidence: 0.78
+  mechanism: The carbon-rich topsoil fraction is preferentially removed by
+    sheet erosion, so erosion is a carbon loss pathway, not just a soil depth
+    problem.
+  evidence: [erosion_review, fao_soil_status]
+
+- source: soil_erosion_rate
+  target: water_quality
+  direction: decreases
+  strength: 0.62
+  lag_months: 6
+  confidence: 0.78
+  mechanism: Eroded sediment carries adsorbed phosphorus and pesticides into
+    surface water.
+  evidence: [watershed_india, erosion_review]
+
+# ---- Chemistry constraints -----------------------------------------------
+- source: soil_ph
+  target: nitrogen_availability
+  direction: increases
+  strength: 0.44
+  lag_months: 6
+  confidence: 0.7
+  mechanism: Nitrification is pH sensitive and slows sharply below about 5.5,
+    so acid soils accumulate ammonium rather than plant-preferred nitrate.
+  evidence: [fao_soil_status]
+
+- source: soil_ph
+  target: soil_microbial_diversity
+  direction: increases
+  strength: 0.50
+  lag_months: 12
+  confidence: 0.72
+  mechanism: Soil pH is consistently the strongest single predictor of
+    bacterial community composition, with diversity peaking near neutrality.
+  evidence: [fao_soil_status, ipbes_land_degradation]
+
+- source: soil_salinity
+  target: plant_species_richness
+  direction: decreases
+  strength: 0.64
+  lag_months: 24
+  confidence: 0.76
+  mechanism: Osmotic stress and ion toxicity filter the community down to
+    halotolerant species.
+  evidence: [ipbes_land_degradation]
+
+- source: soil_salinity
+  target: aggregate_stability
+  direction: decreases
+  strength: 0.58
+  lag_months: 12
+  confidence: 0.74
+  mechanism: Exchangeable sodium disperses clay, collapsing structure and
+    sealing the surface.
+  evidence: [fao_soil_status]
+
+- source: nitrogen_availability
+  target: yield_stability
+  direction: increases
+  strength: 0.48
+  lag_months: 12
+  confidence: 0.68
+  mechanism: Nitrogen limitation caps attainable yield and widens the gap
+    between good and bad seasons.
+  evidence: [fao_recarbonizing]
+
+- source: rainfall_annual
+  target: soil_moisture
+  direction: increases
+  strength: 0.76
+  lag_months: 3
+  confidence: 0.86
+  mechanism: Precipitation is the dominant input term of the soil water balance.
+  evidence: [ipcc_srccl_ch6]
+
+- source: rainfall_annual
+  target: vegetation_cover
+  direction: increases
+  strength: 0.62
+  lag_months: 12
+  confidence: 0.78
+  mechanism: In drylands, water is the primary limiting factor on net primary
+    productivity and therefore on cover.
+  evidence: [dryland_restoration, ipcc_srccl_ch6]
+
+- source: aridity_index
+  target: soil_organic_carbon
+  direction: increases
+  strength: 0.52
+  lag_months: 60
+  confidence: 0.7
+  mechanism: Drier sites have lower biomass inputs and therefore a lower
+    equilibrium carbon stock - which also caps how far any intervention can
+    push carbon on an arid site.
+  evidence: [fao_gsocseq, dryland_restoration]
+
+- source: rainfall_variability
+  target: yield_stability
+  direction: decreases
+  strength: 0.66
+  lag_months: 12
+  confidence: 0.78
+  mechanism: Variance in the water supply propagates directly to variance in
+    output in rainfed systems.
+  evidence: [ipcc_srccl_ch6]
+
+- source: mean_temperature
+  target: soil_organic_carbon
+  direction: decreases
+  strength: 0.46
+  lag_months: 60
+  confidence: 0.68
+  mechanism: Decomposition rates roughly double per 10 degrees C, lowering the
+    equilibrium carbon stock at a given input rate.
+  evidence: [fao_gsocseq, ipcc_srccl_ch6]
+
+- source: carbon_sequestration_rate
+  target: microclimate_buffering
+  direction: increases
+  strength: 0.30
+  lag_months: 48
+  confidence: 0.55
+  mechanism: Sequestration through biomass accrual adds the shading structure
+    that buffers microclimate.
+  evidence: [ipcc_srccl_ch6]
+
+- source: water_quality
+  target: functional_diversity
+  direction: increases
+  strength: 0.42
+  lag_months: 36
+  confidence: 0.6
+  mechanism: Aquatic and riparian guilds are lost first under nutrient and
+    pesticide loading, narrowing the functional spectrum of the whole mosaic.
+  evidence: [watershed_india, ipbes_global]
+
+- source: yield_stability
+  target: deforestation_rate
+  direction: decreases
+  strength: 0.40
+  lag_months: 36
+  confidence: 0.55
+  mechanism: Stable output on existing land reduces the pressure to clear new
+    land to cover shortfalls - the land-sparing feedback that makes
+    productivity an ecological variable, not just an economic one.
+  evidence: [ipbes_global, ipcc_srccl_ch6]

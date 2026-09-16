@@ -1,0 +1,1701 @@
+# ===========================================================================
+# INTERVENTIONS — the action catalogue.
+#
+# Each entry carries:
+#   mechanism_class   dedup key. Two interventions sharing a class are collapsed
+#                     so the output is a portfolio, not a list of synonyms.
+#   non_obvious_note  the specific reason this is NOT the obvious advice. This
+#                     is what the synthesiser is told to foreground.
+#   effects[]         quantified, time-bounded effect on a named metric
+#   eligibility[]     JSON predicates; `required` gates, `contraindication` blocks
+#   evidence[]        corpus document keys
+#
+# NOTE ON NUMBERS: magnitudes are drawn from the cited literature and are
+# ranges, not point estimates. Every one is paired with a corpus document; see
+# seed/corpus/ for the summarised finding and the link to the primary source.
+# ===========================================================================
+
+- key: legume_cover_cropping
+  name: Legume-based cover cropping in the fallow window
+  category: soil
+  mechanism_class: continuous_living_cover
+  cost_tier: low
+  labour_tier: medium
+  reversibility: fully_reversible
+  description: Sow a legume cover crop (e.g. cowpea, horsegram, sunn hemp) into
+    the window between cash crops instead of leaving the field bare.
+  mechanism: Continuous living roots supply exudates and biomass carbon during
+    the period when a bare fallow is losing carbon, while biological nitrogen
+    fixation substitutes for a share of mineral N.
+  non_obvious_note: The gain comes mostly from eliminating the bare-fallow
+    carbon deficit, not from the biomass added. On sites with a long fallow the
+    effect is much larger than the same practice on a site already under
+    continuous cropping - so the value depends on the fallow length, which is
+    a question worth asking before recommending it.
+  effects:
+    - metric: soil_organic_carbon
+      direction: increase
+      low: 12
+      high: 25
+      unit: percent_relative
+      time_horizon: medium
+      months: 30
+      confidence: 0.8
+      note: Relative increase in topsoil SOC over 2-4 years under legume cover
+        cropping in warm rainfed systems.
+      evidence: [cover_crop_meta, fao_recarbonizing]
+    - metric: nitrogen_availability
+      direction: increase
+      low: 20
+      high: 60
+      unit: kg_N_per_ha
+      time_horizon: short
+      months: 8
+      confidence: 0.82
+      evidence: [cover_crop_meta]
+    - metric: vegetation_cover
+      direction: increase
+      low: 30
+      high: 60
+      unit: percentage_points
+      time_horizon: short
+      months: 4
+      confidence: 0.88
+      evidence: [cover_crop_meta]
+    - metric: soil_erosion_rate
+      direction: decrease
+      low: 30
+      high: 65
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.82
+      evidence: [erosion_review, cover_crop_meta]
+    - metric: soil_microbial_diversity
+      direction: increase
+      low: 8
+      high: 20
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.68
+      evidence: [fao_recarbonizing]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, fallow, degraded, agroforestry]}
+    - type: required
+      conditions:
+        rainfall_annual: {min: 250}
+      note: Below ~250 mm/yr a cover crop competes for water the cash crop needs.
+    - type: preferred
+      conditions:
+        crop_diversity: {max: 3}
+
+- key: cereal_legume_intercropping
+  name: Cereal-legume intercropping (additive rows)
+  category: land_use
+  mechanism_class: temporal_spatial_diversification
+  cost_tier: low
+  labour_tier: high
+  reversibility: fully_reversible
+  description: Grow a legume in alternating rows or strips within the cereal
+    stand in the same season rather than in rotation.
+  mechanism: Niche complementarity - the legume fixes nitrogen and roots at a
+    different depth, so the mixture captures more total light, water and
+    nitrogen per unit area than either sole crop.
+  non_obvious_note: Intercropping is usually justified on yield (land
+    equivalent ratio), but its biodiversity value comes from a different
+    channel - the second species shifts the bloom window, so the field
+    supplies forage across a wider slice of the season. That effect is
+    invisible if you only measure yield.
+  effects:
+    - metric: crop_diversity
+      direction: increase
+      low: 80
+      high: 120
+      unit: percent_relative
+      time_horizon: short
+      months: 4
+      confidence: 0.9
+      evidence: [diversification_meta]
+    - metric: floral_resource_continuity
+      direction: increase
+      low: 25
+      high: 55
+      unit: percent_relative
+      time_horizon: short
+      months: 8
+      confidence: 0.7
+      evidence: [pollinator_forage_meta, diversification_meta]
+    - metric: nitrogen_availability
+      direction: increase
+      low: 15
+      high: 45
+      unit: kg_N_per_ha
+      time_horizon: short
+      months: 6
+      confidence: 0.76
+      evidence: [diversification_meta]
+    - metric: yield_stability
+      direction: increase
+      low: 10
+      high: 25
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.72
+      evidence: [diversification_meta]
+    - metric: natural_pest_control
+      direction: increase
+      low: 15
+      high: 40
+      unit: percent_relative
+      time_horizon: medium
+      months: 18
+      confidence: 0.66
+      evidence: [diversification_meta]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, fallow]}
+    - type: required
+      conditions:
+        rainfall_annual: {min: 300}
+    - type: contraindication
+      conditions:
+        labour_availability: {in: [very_low]}
+      note: Additive intercropping raises weeding and harvest labour markedly.
+
+- key: faidherbia_parkland
+  name: Scattered in-field nitrogen-fixing trees (Faidherbia / Prosopis cineraria parkland)
+  category: agroforestry
+  mechanism_class: in_field_woody_integration
+  cost_tier: medium
+  labour_tier: medium
+  reversibility: slow_reversible
+  min_area_ha: 0.5
+  description: Establish 8-20 nitrogen-fixing trees per hectare scattered
+    INSIDE the cropped field, not along the boundary.
+  mechanism: Reverse-phenology species such as Faidherbia albida leaf out in
+    the dry season and shed leaves at the start of the cropping season, so they
+    fix nitrogen, deposit litter and shade the soil without competing with the
+    crop for light during grain fill.
+  non_obvious_note: Placement is the whole intervention. A boundary hedgerow
+    delivers pollinator and microclimate services only within roughly 50-150 m
+    of the edge, so on a block-shaped field most of the area gets nothing.
+    Scattering the same number of trees in-field distributes the service across
+    the entire plot. Almost nobody recommends this because boundary planting is
+    operationally easier.
+  effects:
+    - metric: soil_organic_carbon
+      direction: increase
+      low: 15
+      high: 35
+      unit: percent_relative
+      time_horizon: long
+      months: 60
+      confidence: 0.72
+      evidence: [agroforestry_biodiversity, fao_recarbonizing]
+    - metric: nitrogen_availability
+      direction: increase
+      low: 30
+      high: 90
+      unit: kg_N_per_ha
+      time_horizon: medium
+      months: 36
+      confidence: 0.74
+      evidence: [agroforestry_biodiversity]
+    - metric: canopy_cover
+      direction: increase
+      low: 8
+      high: 18
+      unit: percentage_points
+      time_horizon: long
+      months: 72
+      confidence: 0.8
+      evidence: [agroforestry_biodiversity]
+    - metric: microclimate_buffering
+      direction: increase
+      low: 20
+      high: 45
+      unit: percent_relative
+      time_horizon: long
+      months: 60
+      confidence: 0.7
+      evidence: [agroforestry_biodiversity, ipcc_srccl_ch6]
+    - metric: bird_species_richness
+      direction: increase
+      low: 25
+      high: 70
+      unit: percent_relative
+      time_horizon: long
+      months: 60
+      confidence: 0.68
+      evidence: [agroforestry_biodiversity]
+    - metric: carbon_sequestration_rate
+      direction: increase
+      low: 0.5
+      high: 2.5
+      unit: tCO2e_per_ha_per_yr
+      time_horizon: long
+      months: 60
+      confidence: 0.7
+      evidence: [ipcc_srccl_ch6, fao_gsocseq]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, fallow, pasture, degraded, agroforestry]}
+    - type: required
+      conditions:
+        rainfall_annual: {min: 300, max: 1400}
+    - type: preferred
+      conditions:
+        aridity_index: {max: 0.65}
+    - type: contraindication
+      conditions:
+        soil_salinity: {min: 8}
+      note: Establishment failure is high on strongly saline soils.
+
+- key: staggered_bloom_strips
+  name: Staggered-bloom perennial flower strips
+  category: habitat
+  mechanism_class: forage_gap_closure
+  cost_tier: low
+  labour_tier: low
+  reversibility: fully_reversible
+  description: Sow 2-5% of the field area to a mix of at least three native
+    flowering species chosen so their bloom periods do not overlap, covering
+    the whole season including the crop's non-flowering months.
+  mechanism: Pollinator populations are limited by the LONGEST forage gap in
+    the season, not by peak nectar. A staggered mix removes the bottleneck
+    period during which local populations crash and have to recolonise.
+  non_obvious_note: Species identity matters far less than phenological
+    scheduling. A rich flower mix that all blooms in the same month is close to
+    worthless for population persistence, while three plain species with
+    offset bloom windows can double local abundance. The design variable is the
+    calendar, not the seed list.
+  effects:
+    - metric: floral_resource_continuity
+      direction: increase
+      low: 45
+      high: 110
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.78
+      evidence: [pollinator_forage_meta]
+    - metric: pollinator_abundance
+      direction: increase
+      low: 20
+      high: 70
+      unit: percent_relative
+      time_horizon: medium
+      months: 18
+      confidence: 0.74
+      evidence: [pollinator_forage_meta, ipbes_pollinators]
+    - metric: natural_pest_control
+      direction: increase
+      low: 10
+      high: 35
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.64
+      evidence: [diversification_meta]
+    - metric: plant_species_richness
+      direction: increase
+      low: 3
+      high: 12
+      unit: species_count
+      time_horizon: short
+      months: 12
+      confidence: 0.82
+      evidence: [pollinator_forage_meta]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, fallow, pasture, agroforestry, peri_urban, degraded]}
+    - type: contraindication
+      conditions:
+        pesticide_load: {min: 0.75}
+      note: Under very heavy spraying flower strips act as an ecological trap -
+        they concentrate pollinators into a contaminated area. Reduce pesticide
+        load first.
+
+- key: hedgerow_planting
+  name: Native mixed-species boundary hedgerow
+  category: habitat
+  mechanism_class: edge_habitat_corridor
+  cost_tier: medium
+  labour_tier: medium
+  reversibility: slow_reversible
+  description: Plant a multi-species native shrub and small-tree hedge along
+    field boundaries and watercourses.
+  mechanism: Provides nesting substrate, overwintering refuge and a linear
+    corridor connecting otherwise isolated habitat patches.
+  non_obvious_note: The connectivity benefit generally exceeds the on-farm
+    biodiversity benefit - a hedge is worth most when it links two existing
+    patches, and comparatively little when it dead-ends. Map the neighbours
+    before choosing which boundary to plant.
+  effects:
+    - metric: landscape_connectivity
+      direction: increase
+      low: 15
+      high: 45
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.7
+      evidence: [fragmentation_review]
+    - metric: structural_habitat_complexity
+      direction: increase
+      low: 25
+      high: 60
+      unit: percent_relative
+      time_horizon: medium
+      months: 36
+      confidence: 0.76
+      evidence: [agroforestry_biodiversity]
+    - metric: bird_species_richness
+      direction: increase
+      low: 20
+      high: 55
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.72
+      evidence: [agroforestry_biodiversity, fragmentation_review]
+    - metric: habitat_fragmentation
+      direction: decrease
+      low: 10
+      high: 30
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.66
+      evidence: [fragmentation_review]
+    - metric: pollinator_abundance
+      direction: increase
+      low: 10
+      high: 35
+      unit: percent_relative
+      time_horizon: medium
+      months: 36
+      confidence: 0.66
+      evidence: [ipbes_pollinators]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, pasture, fallow, agroforestry, peri_urban]}
+    - type: required
+      conditions:
+        rainfall_annual: {min: 350}
+
+- key: conservation_tillage
+  name: Reduced / no-till with residue retention
+  category: soil
+  mechanism_class: disturbance_reduction
+  cost_tier: low
+  labour_tier: low
+  reversibility: fully_reversible
+  description: Cut tillage passes to zero or one shallow pass and leave at
+    least 30% of crop residue on the surface.
+  mechanism: Stops the mechanical destruction of aggregates that exposes
+    physically protected carbon to oxidation, and preserves the earthworm
+    burrow network that dominates macropore infiltration.
+  non_obvious_note: The headline carbon gain is frequently overstated - much
+    of the measured increase is carbon redistributed toward the surface rather
+    than net new storage. The reliable wins are the fauna and infiltration
+    effects, which show up within one or two seasons and are what actually
+    matter on a drought-limited site.
+  effects:
+    - metric: soil_fauna_abundance
+      direction: increase
+      low: 40
+      high: 120
+      unit: percent_relative
+      time_horizon: short
+      months: 18
+      confidence: 0.8
+      evidence: [conservation_tillage_meta, soil_fauna_meta]
+    - metric: aggregate_stability
+      direction: increase
+      low: 15
+      high: 40
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.76
+      evidence: [conservation_tillage_meta]
+    - metric: soil_organic_carbon
+      direction: increase
+      low: 5
+      high: 15
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.6
+      note: Deliberately conservative - deep-sampling studies find much of the
+        apparent gain is stratification rather than net sequestration.
+      evidence: [conservation_tillage_meta, fao_recarbonizing]
+    - metric: soil_erosion_rate
+      direction: decrease
+      low: 40
+      high: 80
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.84
+      evidence: [erosion_review, conservation_tillage_meta]
+    - metric: infiltration_rate
+      direction: increase
+      low: 20
+      high: 60
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.72
+      evidence: [conservation_tillage_meta]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, fallow]}
+    - type: preferred
+      conditions:
+        tillage_intensity: {min: 0.4}
+    - type: contraindication
+      conditions:
+        soil_salinity: {min: 8}
+
+- key: residue_mulching
+  name: Crop residue surface mulching
+  category: soil
+  mechanism_class: surface_protection
+  cost_tier: low
+  labour_tier: medium
+  description: Retain or import crop residue as a 3-6 cm surface mulch instead
+    of burning or removing it.
+  mechanism: Shields the surface from raindrop impact and direct solar
+    heating, cutting evaporation and crust formation while feeding the
+    detritivore food web.
+  non_obvious_note: In semi-arid systems the evaporation saving typically
+    exceeds the infiltration gain in the first two seasons - the mulch is a
+    water intervention before it is a carbon intervention, which changes when
+    you would apply it.
+  effects:
+    - metric: soil_moisture
+      direction: increase
+      low: 12
+      high: 30
+      unit: percent_relative
+      time_horizon: short
+      months: 6
+      confidence: 0.82
+      evidence: [cover_crop_meta, dryland_restoration]
+    - metric: soil_erosion_rate
+      direction: decrease
+      low: 45
+      high: 85
+      unit: percent_relative
+      time_horizon: short
+      months: 6
+      confidence: 0.86
+      evidence: [erosion_review]
+    - metric: soil_fauna_abundance
+      direction: increase
+      low: 30
+      high: 90
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.76
+      evidence: [soil_fauna_meta]
+    - metric: soil_organic_carbon
+      direction: increase
+      low: 8
+      high: 18
+      unit: percent_relative
+      time_horizon: medium
+      months: 36
+      confidence: 0.7
+      evidence: [fao_recarbonizing]
+    - metric: microclimate_buffering
+      direction: increase
+      low: 10
+      high: 30
+      unit: percent_relative
+      time_horizon: short
+      months: 6
+      confidence: 0.7
+      evidence: [dryland_restoration]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, fallow, agroforestry, degraded]}
+    - type: contraindication
+      conditions:
+        fire_frequency: {min: 5}
+      note: Heavy surface mulch raises fuel load where burning is frequent.
+
+- key: compost_fym_application
+  name: Composted manure / FYM application
+  category: soil
+  mechanism_class: exogenous_carbon_input
+  cost_tier: medium
+  labour_tier: high
+  description: Apply 5-10 t/ha/yr of well-composted farmyard manure or
+    aerobic compost.
+  mechanism: Imports stabilised carbon and a full microbial inoculum at once,
+    raising both the carbon stock and the biological capacity to process it.
+  non_obvious_note: This is the fastest carbon lever available but the least
+    additional at landscape scale - the carbon was fixed somewhere else. It is
+    a good bridge while slower in-situ practices establish, not a standalone
+    answer, and it should be scored that way.
+  effects:
+    - metric: soil_organic_carbon
+      direction: increase
+      low: 20
+      high: 45
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.84
+      evidence: [fao_recarbonizing, fao_gsocseq]
+    - metric: soil_microbial_diversity
+      direction: increase
+      low: 15
+      high: 35
+      unit: percent_relative
+      time_horizon: medium
+      months: 18
+      confidence: 0.74
+      evidence: [fao_recarbonizing]
+    - metric: nitrogen_availability
+      direction: increase
+      low: 25
+      high: 70
+      unit: kg_N_per_ha
+      time_horizon: short
+      months: 12
+      confidence: 0.8
+      evidence: [fao_recarbonizing]
+    - metric: water_holding_capacity
+      direction: increase
+      low: 8
+      high: 20
+      unit: percent_relative
+      time_horizon: medium
+      months: 30
+      confidence: 0.7
+      evidence: [soc_water_meta]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, fallow, pasture, degraded, agroforestry]}
+
+- key: contour_bunding
+  name: Contour bunds / trenches
+  category: water
+  mechanism_class: runoff_interception
+  cost_tier: medium
+  labour_tier: high
+  reversibility: slow_reversible
+  description: Construct earthen bunds or staggered trenches along the contour
+    to intercept overland flow.
+  mechanism: Converts overland flow into ponded residence time, giving water
+    the opportunity to infiltrate rather than leave the plot carrying sediment.
+  non_obvious_note: On a site with collapsed aggregate structure, bunding alone
+    under-performs badly - the intercepted water still cannot enter a sealed
+    surface. Bunding paired with a biological infiltration intervention
+    typically outperforms either alone by a wide margin. Sequence matters.
+  effects:
+    - metric: infiltration_rate
+      direction: increase
+      low: 25
+      high: 70
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.76
+      evidence: [watershed_india]
+    - metric: groundwater_recharge
+      direction: increase
+      low: 20
+      high: 60
+      unit: percent_relative
+      time_horizon: medium
+      months: 36
+      confidence: 0.7
+      evidence: [watershed_india]
+    - metric: soil_erosion_rate
+      direction: decrease
+      low: 35
+      high: 70
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.8
+      evidence: [watershed_india, erosion_review]
+    - metric: soil_moisture
+      direction: increase
+      low: 10
+      high: 30
+      unit: percent_relative
+      time_horizon: medium
+      months: 18
+      confidence: 0.72
+      evidence: [watershed_india]
+  eligibility:
+    - type: required
+      conditions:
+        slope_percent: {min: 1, max: 20}
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, fallow, pasture, degraded]}
+    - type: contraindication
+      conditions:
+        rainfall_annual: {min: 2200}
+      note: In very high rainfall, bunds can waterlog and breach.
+
+- key: vetiver_contour_hedge
+  name: Vetiver grass contour hedgerows
+  category: water
+  mechanism_class: living_barrier
+  cost_tier: low
+  labour_tier: medium
+  description: Plant dense vetiver lines along the contour at 1-2 m vertical
+    interval.
+  mechanism: A stiff, deep-rooted living barrier that slows sheet flow, traps
+    sediment and gradually builds natural terraces without earthworks.
+  non_obvious_note: Vetiver is usually pitched as erosion control, but because
+    it is sterile and non-spreading it also functions as a permanent
+    undisturbed refuge strip - it is one of the few soil-conservation measures
+    that adds structural habitat instead of removing it.
+  effects:
+    - metric: soil_erosion_rate
+      direction: decrease
+      low: 50
+      high: 85
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.78
+      evidence: [erosion_review, watershed_india]
+    - metric: infiltration_rate
+      direction: increase
+      low: 15
+      high: 40
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.68
+      evidence: [watershed_india]
+    - metric: structural_habitat_complexity
+      direction: increase
+      low: 10
+      high: 30
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.6
+      evidence: [agroforestry_biodiversity]
+    - metric: natural_pest_control
+      direction: increase
+      low: 8
+      high: 25
+      unit: percent_relative
+      time_horizon: medium
+      months: 30
+      confidence: 0.58
+      evidence: [diversification_meta]
+  eligibility:
+    - type: required
+      conditions:
+        slope_percent: {min: 2}
+    - type: required
+      conditions:
+        rainfall_annual: {min: 400}
+
+- key: farm_pond_harvesting
+  name: Farm pond / percolation tank water harvesting
+  category: water
+  mechanism_class: storage_capture
+  cost_tier: high
+  labour_tier: medium
+  reversibility: slow_reversible
+  min_area_ha: 1.0
+  description: Excavate a farm pond or percolation tank sized to the catchment
+    to capture monsoon runoff for supplemental irrigation and recharge.
+  mechanism: Shifts water from the wet season, when it is surplus and leaving
+    the plot, to the dry-spell window when it determines whether the crop
+    survives.
+  non_obvious_note: The ecological value is often larger than the agronomic
+    one and is rarely counted - a permanent or semi-permanent water body in a
+    semi-arid mosaic becomes a dry-season refuge for amphibians, odonates and
+    birds, adding a habitat type the landscape otherwise lacks entirely.
+  effects:
+    - metric: groundwater_recharge
+      direction: increase
+      low: 25
+      high: 80
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.72
+      evidence: [watershed_india]
+    - metric: drought_resilience
+      direction: increase
+      low: 25
+      high: 60
+      unit: percent_relative
+      time_horizon: medium
+      months: 18
+      confidence: 0.74
+      evidence: [watershed_india, dryland_restoration]
+    - metric: bird_species_richness
+      direction: increase
+      low: 15
+      high: 50
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.6
+      evidence: [ipbes_global]
+    - metric: yield_stability
+      direction: increase
+      low: 15
+      high: 40
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.7
+      evidence: [watershed_india]
+  eligibility:
+    - type: required
+      conditions:
+        rainfall_annual: {min: 350}
+    - type: required
+      conditions:
+        area_hectares: {min: 1.0}
+
+- key: crop_rotation_diversification
+  name: Multi-species rotation with a deep-rooted break crop
+  category: land_use
+  mechanism_class: temporal_spatial_diversification
+  cost_tier: low
+  labour_tier: low
+  description: Replace a continuous monoculture with a 3-4 phase rotation that
+    includes at least one deep-rooted non-cereal break crop.
+  mechanism: Breaks pest and pathogen cycles, varies rooting depth so different
+    soil layers are explored and structured, and diversifies root exudate
+    chemistry.
+  non_obvious_note: The break crop's rooting depth matters more than its
+    identity. A rotation of three shallow-rooted species delivers a fraction of
+    the structural benefit of one deep-rooted phase, because the point is to
+    open biopores below the plough pan.
+  effects:
+    - metric: crop_diversity
+      direction: increase
+      low: 100
+      high: 250
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.9
+      evidence: [diversification_meta]
+    - metric: soil_microbial_diversity
+      direction: increase
+      low: 10
+      high: 30
+      unit: percent_relative
+      time_horizon: medium
+      months: 36
+      confidence: 0.72
+      evidence: [diversification_meta, fao_recarbonizing]
+    - metric: natural_pest_control
+      direction: increase
+      low: 20
+      high: 50
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.74
+      evidence: [diversification_meta, ipm_review]
+    - metric: yield_stability
+      direction: increase
+      low: 8
+      high: 22
+      unit: percent_relative
+      time_horizon: medium
+      months: 36
+      confidence: 0.72
+      evidence: [diversification_meta]
+    - metric: floral_resource_continuity
+      direction: increase
+      low: 15
+      high: 40
+      unit: percent_relative
+      time_horizon: medium
+      months: 18
+      confidence: 0.62
+      evidence: [pollinator_forage_meta]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, fallow]}
+    - type: preferred
+      conditions:
+        crop_diversity: {max: 2}
+
+- key: alley_cropping
+  name: Alley cropping (woody hedgerows between crop alleys)
+  category: agroforestry
+  mechanism_class: in_field_woody_integration
+  cost_tier: medium
+  labour_tier: high
+  reversibility: slow_reversible
+  min_area_ha: 0.5
+  description: Establish pruned woody hedgerows at 8-20 m spacing with annual
+    crops grown in the alleys between them.
+  mechanism: Deep tree roots access water and nutrients below the crop rooting
+    zone and return them as prunings applied to the alley, while the woody rows
+    supply permanent habitat structure.
+  non_obvious_note: Below about 700 mm rainfall the trees compete with the crop
+    for water and net yield falls, which is why this is a poor fit for the
+    driest sites even though it looks superficially similar to parkland
+    systems. The distinguishing variable is rainfall, not enthusiasm.
+  effects:
+    - metric: soil_organic_carbon
+      direction: increase
+      low: 18
+      high: 40
+      unit: percent_relative
+      time_horizon: long
+      months: 60
+      confidence: 0.74
+      evidence: [agroforestry_biodiversity, fao_recarbonizing]
+    - metric: structural_habitat_complexity
+      direction: increase
+      low: 30
+      high: 70
+      unit: percent_relative
+      time_horizon: medium
+      months: 36
+      confidence: 0.76
+      evidence: [agroforestry_biodiversity]
+    - metric: carbon_sequestration_rate
+      direction: increase
+      low: 1.0
+      high: 4.0
+      unit: tCO2e_per_ha_per_yr
+      time_horizon: long
+      months: 60
+      confidence: 0.72
+      evidence: [ipcc_srccl_ch6]
+    - metric: soil_erosion_rate
+      direction: decrease
+      low: 40
+      high: 75
+      unit: percent_relative
+      time_horizon: medium
+      months: 30
+      confidence: 0.76
+      evidence: [erosion_review]
+    - metric: bird_species_richness
+      direction: increase
+      low: 20
+      high: 60
+      unit: percent_relative
+      time_horizon: long
+      months: 60
+      confidence: 0.68
+      evidence: [agroforestry_biodiversity]
+  eligibility:
+    - type: required
+      conditions:
+        rainfall_annual: {min: 700}
+      note: Below 700 mm tree-crop water competition dominates.
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, fallow, agroforestry, degraded]}
+
+- key: silvopasture
+  name: Silvopasture conversion
+  category: agroforestry
+  mechanism_class: in_field_woody_integration
+  cost_tier: medium
+  labour_tier: medium
+  reversibility: slow_reversible
+  min_area_ha: 1.0
+  description: Integrate scattered fodder trees and shrubs into grazing land
+    with managed stocking.
+  mechanism: Trees supply dry-season fodder and shade that reduces heat stress,
+    while deep roots cycle nutrients upward and build carbon below the grass
+    rooting zone.
+  non_obvious_note: The animal-performance gain from shade in hot climates is
+    frequently the deciding factor for adoption, and it arrives years before
+    the carbon or biodiversity gains do. Leading with ecology loses the
+    argument; leading with heat stress wins it and delivers the ecology anyway.
+  effects:
+    - metric: canopy_cover
+      direction: increase
+      low: 10
+      high: 30
+      unit: percentage_points
+      time_horizon: long
+      months: 60
+      confidence: 0.78
+      evidence: [agroforestry_biodiversity]
+    - metric: soil_organic_carbon
+      direction: increase
+      low: 15
+      high: 40
+      unit: percent_relative
+      time_horizon: long
+      months: 72
+      confidence: 0.7
+      evidence: [ipcc_srccl_ch6, fao_recarbonizing]
+    - metric: microclimate_buffering
+      direction: increase
+      low: 25
+      high: 55
+      unit: percent_relative
+      time_horizon: medium
+      months: 48
+      confidence: 0.74
+      evidence: [agroforestry_biodiversity]
+    - metric: structural_habitat_complexity
+      direction: increase
+      low: 30
+      high: 70
+      unit: percent_relative
+      time_horizon: long
+      months: 60
+      confidence: 0.72
+      evidence: [agroforestry_biodiversity]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [pasture, degraded, agroforestry]}
+    - type: required
+      conditions:
+        rainfall_annual: {min: 350}
+
+- key: rotational_grazing
+  name: Rotational / rest-based grazing management
+  category: land_use
+  mechanism_class: disturbance_reduction
+  cost_tier: low
+  labour_tier: medium
+  description: Subdivide pasture and rotate stock so each paddock gets a rest
+    period matched to regrowth rate.
+  mechanism: Rest allows root reserves to rebuild between defoliation events,
+    which is the actual constraint on pasture recovery, not the number of
+    animals per se.
+  non_obvious_note: Rest duration, not stocking density, is the variable that
+    determines outcome. Many rotational systems fail because they rotate on a
+    fixed calendar rather than on observed regrowth, which is functionally
+    continuous grazing with extra fencing.
+  effects:
+    - metric: vegetation_cover
+      direction: increase
+      low: 15
+      high: 45
+      unit: percentage_points
+      time_horizon: medium
+      months: 24
+      confidence: 0.72
+      evidence: [dryland_restoration]
+    - metric: plant_species_richness
+      direction: increase
+      low: 10
+      high: 35
+      unit: percent_relative
+      time_horizon: medium
+      months: 36
+      confidence: 0.64
+      evidence: [dryland_restoration, ipbes_land_degradation]
+    - metric: grazing_pressure
+      direction: decrease
+      low: 20
+      high: 50
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.8
+      evidence: [dryland_restoration]
+    - metric: soil_organic_carbon
+      direction: increase
+      low: 5
+      high: 20
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.58
+      evidence: [ipcc_srccl_ch6]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [pasture, degraded, agroforestry]}
+
+- key: riparian_buffer
+  name: Riparian buffer strip
+  category: water
+  mechanism_class: nutrient_interception
+  cost_tier: medium
+  labour_tier: low
+  reversibility: slow_reversible
+  description: Establish a 5-20 m permanent vegetated strip along watercourses,
+    excluded from cultivation and stock.
+  mechanism: Roots intercept and denitrify nitrate in shallow subsurface flow
+    before it reaches the channel, while the strip traps sediment-bound
+    phosphorus and pesticide residues.
+  non_obvious_note: Width is subject to sharp diminishing returns for nutrients
+    but near-linear returns for habitat - so the right width depends entirely
+    on which objective dominates, and the two objectives give different
+    answers. Most guidance quietly assumes the nutrient one.
+  effects:
+    - metric: water_quality
+      direction: increase
+      low: 30
+      high: 70
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.8
+      evidence: [watershed_india, ipm_review]
+    - metric: fertilizer_runoff
+      direction: decrease
+      low: 30
+      high: 65
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.78
+      evidence: [watershed_india]
+    - metric: landscape_connectivity
+      direction: increase
+      low: 20
+      high: 55
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.7
+      evidence: [fragmentation_review]
+    - metric: bird_species_richness
+      direction: increase
+      low: 15
+      high: 45
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.66
+      evidence: [fragmentation_review, agroforestry_biodiversity]
+    - metric: soil_erosion_rate
+      direction: decrease
+      low: 25
+      high: 60
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.74
+      evidence: [erosion_review]
+  eligibility:
+    - type: required
+      conditions:
+        has_watercourse: {equals: true}
+
+- key: ipm_pesticide_reduction
+  name: Threshold-based IPM with selective products
+  category: human_impact
+  mechanism_class: chemical_pressure_reduction
+  cost_tier: low
+  labour_tier: medium
+  description: Replace calendar spraying with scouting against economic
+    thresholds, and substitute selective products for broad-spectrum ones.
+  mechanism: Removes the predator mortality that causes pest resurgence, so
+    biological suppression can re-establish and fewer sprays are needed.
+  non_obvious_note: The first season often shows higher pest counts and no
+    yield gain, because predator populations have to rebuild before suppression
+    kicks in. Systems that abandon IPM do so in that window. Planning for a
+    worse year one is the intervention.
+  effects:
+    - metric: pesticide_load
+      direction: decrease
+      low: 30
+      high: 70
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.8
+      evidence: [ipm_review]
+    - metric: pollinator_abundance
+      direction: increase
+      low: 20
+      high: 60
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.74
+      evidence: [ipbes_pollinators, ipm_review]
+    - metric: natural_pest_control
+      direction: increase
+      low: 25
+      high: 70
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.76
+      evidence: [ipm_review]
+    - metric: water_quality
+      direction: increase
+      low: 15
+      high: 40
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.7
+      evidence: [ipm_review]
+  eligibility:
+    - type: required
+      conditions:
+        pesticide_load: {min: 0.25}
+
+- key: pollinator_nesting_habitat
+  name: Bare-ground and cavity nesting habitat provision
+  category: habitat
+  mechanism_class: nesting_resource_provision
+  cost_tier: low
+  labour_tier: low
+  description: Leave small patches of undisturbed, sparsely vegetated,
+    well-drained bare ground and add cavity substrate (stem bundles, deadwood)
+    in sheltered positions.
+  mechanism: Most wild bee species nest in bare soil, not in hives or hotels.
+    Nest-site availability is frequently the binding constraint once forage is
+    adequate.
+  non_obvious_note: This is the counter-intuitive one - the recommendation is
+    to leave ground BARE, which contradicts almost every other soil-cover
+    recommendation on the same field. The two are compatible only because the
+    areas are tiny and deliberately sited on slopes and edges that are not
+    erosion-critical. It is worth recommending precisely because nobody expects
+    it.
+  effects:
+    - metric: pollinator_abundance
+      direction: increase
+      low: 15
+      high: 45
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.66
+      evidence: [ipbes_pollinators]
+    - metric: functional_diversity
+      direction: increase
+      low: 10
+      high: 30
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.6
+      evidence: [ipbes_pollinators, ipbes_global]
+    - metric: structural_habitat_complexity
+      direction: increase
+      low: 8
+      high: 25
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.62
+      evidence: [agroforestry_biodiversity]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, pasture, fallow, agroforestry, peri_urban, degraded]}
+    - type: contraindication
+      conditions:
+        soil_erosion_rate: {min: 20}
+      note: Do not open bare ground on a site already losing topsoil rapidly.
+
+- key: native_grass_restoration
+  name: Native perennial grass and forb restoration
+  category: habitat
+  mechanism_class: assisted_recolonisation
+  cost_tier: medium
+  labour_tier: medium
+  reversibility: slow_reversible
+  description: Direct-seed or plug-plant a locally sourced native perennial
+    grass and forb assemblage on degraded ground.
+  mechanism: Perennial root systems persist year-round, building deep carbon
+    and stable structure while the forb component supplies season-long forage.
+  non_obvious_note: Seed provenance dominates outcome - locally sourced
+    material typically establishes far better than commercial mixes from
+    another climate zone, so the sourcing decision matters more than the
+    species list or the sowing rate.
+  effects:
+    - metric: plant_species_richness
+      direction: increase
+      low: 8
+      high: 40
+      unit: species_count
+      time_horizon: medium
+      months: 36
+      confidence: 0.72
+      evidence: [dryland_restoration, ipbes_land_degradation]
+    - metric: soil_organic_carbon
+      direction: increase
+      low: 15
+      high: 45
+      unit: percent_relative
+      time_horizon: long
+      months: 60
+      confidence: 0.7
+      evidence: [fao_recarbonizing, dryland_restoration]
+    - metric: vegetation_cover
+      direction: increase
+      low: 25
+      high: 60
+      unit: percentage_points
+      time_horizon: medium
+      months: 30
+      confidence: 0.76
+      evidence: [dryland_restoration]
+    - metric: floral_resource_continuity
+      direction: increase
+      low: 20
+      high: 60
+      unit: percent_relative
+      time_horizon: medium
+      months: 30
+      confidence: 0.66
+      evidence: [pollinator_forage_meta]
+    - metric: functional_diversity
+      direction: increase
+      low: 15
+      high: 45
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.64
+      evidence: [ipbes_global]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [degraded, fallow, pasture, peri_urban]}
+
+- key: biochar_amendment
+  name: Biochar soil amendment
+  category: soil
+  mechanism_class: exogenous_carbon_input
+  cost_tier: high
+  labour_tier: medium
+  reversibility: irreversible
+  description: Incorporate 2-10 t/ha of pyrolysed biomass char, ideally
+    co-composted before application.
+  mechanism: Adds a highly recalcitrant carbon pool with very high surface area
+    that raises cation exchange capacity and water retention, and provides
+    physical refuge for microbes.
+  non_obvious_note: Response is strongly site-dependent and largest on acidic,
+    coarse-textured, low-fertility soils. On a near-neutral clay it frequently
+    does approximately nothing, so recommending it without knowing pH and
+    texture is close to guessing.
+  effects:
+    - metric: soil_organic_carbon
+      direction: increase
+      low: 25
+      high: 70
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.72
+      evidence: [fao_recarbonizing, ipcc_srccl_ch6]
+    - metric: water_holding_capacity
+      direction: increase
+      low: 10
+      high: 30
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.62
+      evidence: [soc_water_meta]
+    - metric: soil_ph
+      direction: increase
+      low: 0.2
+      high: 1.0
+      unit: pH_units
+      time_horizon: short
+      months: 12
+      confidence: 0.74
+      evidence: [fao_soil_status]
+    - metric: carbon_sequestration_rate
+      direction: increase
+      low: 0.8
+      high: 3.5
+      unit: tCO2e_per_ha_per_yr
+      time_horizon: medium
+      months: 24
+      confidence: 0.68
+      evidence: [ipcc_srccl_ch6]
+  eligibility:
+    - type: preferred
+      conditions:
+        soil_ph: {max: 6.5}
+    - type: contraindication
+      conditions:
+        soil_ph: {min: 8.0}
+      note: Biochar raises pH further; harmful on already-alkaline soil.
+
+- key: gypsum_amendment
+  name: Gypsum amendment for sodic soil
+  category: soil
+  mechanism_class: chemical_remediation
+  cost_tier: medium
+  labour_tier: medium
+  description: Apply gypsum at a rate matched to the exchangeable sodium
+    percentage, followed by a leaching irrigation.
+  mechanism: Calcium displaces sodium on the exchange complex, allowing clay to
+    flocculate again so structure and infiltration recover.
+  non_obvious_note: This is a prerequisite intervention, not a competing one -
+    on a sodic soil almost every biological intervention under-performs until
+    structure is restored, so sequencing it first changes the return on
+    everything that follows.
+  effects:
+    - metric: soil_salinity
+      direction: decrease
+      low: 20
+      high: 55
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.78
+      evidence: [fao_soil_status]
+    - metric: aggregate_stability
+      direction: increase
+      low: 25
+      high: 60
+      unit: percent_relative
+      time_horizon: medium
+      months: 18
+      confidence: 0.74
+      evidence: [fao_soil_status]
+    - metric: infiltration_rate
+      direction: increase
+      low: 30
+      high: 90
+      unit: percent_relative
+      time_horizon: medium
+      months: 18
+      confidence: 0.76
+      evidence: [fao_soil_status]
+    - metric: plant_species_richness
+      direction: increase
+      low: 10
+      high: 35
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.58
+      evidence: [ipbes_land_degradation]
+  eligibility:
+    - type: required
+      conditions:
+        soil_salinity: {min: 3}
+    - type: required
+      conditions:
+        soil_ph: {min: 7.8}
+
+- key: lime_amendment
+  name: Agricultural lime for acidic soil
+  category: soil
+  mechanism_class: chemical_remediation
+  cost_tier: low
+  labour_tier: low
+  description: Apply agricultural lime at a rate set by a buffer-pH test to
+    raise soil pH into the 6.0-6.8 range.
+  mechanism: Neutralises exchangeable aluminium toxicity and restores the pH
+    band where nitrification, phosphorus availability and rhizobial nodulation
+    all function.
+  non_obvious_note: Liming is the gate on legume-based interventions - rhizobial
+    nodulation collapses below about pH 5.5, so recommending legume cover crops
+    on an acid soil without liming first produces a failed trial and a farmer
+    who never tries it again.
+  effects:
+    - metric: soil_ph
+      direction: increase
+      low: 0.5
+      high: 1.5
+      unit: pH_units
+      time_horizon: short
+      months: 12
+      confidence: 0.86
+      evidence: [fao_soil_status]
+    - metric: nitrogen_availability
+      direction: increase
+      low: 15
+      high: 45
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.74
+      evidence: [fao_soil_status]
+    - metric: soil_microbial_diversity
+      direction: increase
+      low: 10
+      high: 35
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.7
+      evidence: [fao_soil_status, ipbes_land_degradation]
+    - metric: soil_fauna_abundance
+      direction: increase
+      low: 15
+      high: 50
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.64
+      evidence: [soil_fauna_meta]
+  eligibility:
+    - type: required
+      conditions:
+        soil_ph: {max: 5.8}
+
+- key: windbreak_shelterbelt
+  name: Multi-row windbreak / shelterbelt
+  category: agroforestry
+  mechanism_class: edge_habitat_corridor
+  cost_tier: medium
+  labour_tier: medium
+  reversibility: slow_reversible
+  description: Plant a permeable 2-3 row shelterbelt perpendicular to the
+    prevailing wind.
+  mechanism: Reduces wind speed for 10-20 times the belt height downwind,
+    cutting wind erosion and transpirational demand.
+  non_obvious_note: A permeable belt outperforms a solid one - a dense barrier
+    creates turbulent eddies that can erode more soil immediately downwind than
+    no barrier at all. The design parameter is porosity, around 40-50%, not
+    density.
+  effects:
+    - metric: soil_erosion_rate
+      direction: decrease
+      low: 30
+      high: 70
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.74
+      evidence: [erosion_review, dryland_restoration]
+    - metric: microclimate_buffering
+      direction: increase
+      low: 20
+      high: 50
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.72
+      evidence: [agroforestry_biodiversity]
+    - metric: structural_habitat_complexity
+      direction: increase
+      low: 20
+      high: 50
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.7
+      evidence: [agroforestry_biodiversity]
+    - metric: soil_moisture
+      direction: increase
+      low: 5
+      high: 18
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.62
+      evidence: [dryland_restoration]
+  eligibility:
+    - type: required
+      conditions:
+        rainfall_annual: {min: 300}
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, pasture, fallow, degraded, agroforestry]}
+
+- key: beetle_bank
+  name: In-field beetle bank
+  category: habitat
+  mechanism_class: nesting_resource_provision
+  cost_tier: low
+  labour_tier: low
+  description: Raise a 1-2 m wide grassy ridge through the middle of a large
+    field, sown to tussock-forming perennial grasses.
+  mechanism: Tussock grasses provide the overwintering refuge that ground
+    beetles and spiders need; without it, predators must recolonise from field
+    margins every spring and never reach the field centre in time.
+  non_obvious_note: This exists specifically because field SIZE, not field
+    management, is the binding constraint - predators recolonise about 50-80 m
+    from a margin per season, so the centre of a large field is functionally
+    predator-free regardless of how well the margins are managed. Splitting the
+    distance is the fix.
+  effects:
+    - metric: natural_pest_control
+      direction: increase
+      low: 20
+      high: 55
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.68
+      evidence: [diversification_meta, ipm_review]
+    - metric: structural_habitat_complexity
+      direction: increase
+      low: 10
+      high: 30
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.66
+      evidence: [agroforestry_biodiversity]
+    - metric: pesticide_load
+      direction: decrease
+      low: 10
+      high: 30
+      unit: percent_relative
+      time_horizon: medium
+      months: 30
+      confidence: 0.58
+      evidence: [ipm_review]
+    - metric: soil_fauna_abundance
+      direction: increase
+      low: 15
+      high: 40
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.6
+      evidence: [soil_fauna_meta]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland, fallow]}
+    - type: preferred
+      conditions:
+        area_hectares: {min: 4}
+
+- key: fertilizer_precision_management
+  name: Split-dose precision nutrient management
+  category: human_impact
+  mechanism_class: nutrient_interception
+  cost_tier: low
+  labour_tier: medium
+  description: Replace a single basal fertiliser dose with 3-4 split
+    applications timed to crop demand, guided by soil or leaf testing.
+  mechanism: Matching supply to uptake shrinks the pool of mineral nitrogen
+    available for leaching and denitrification between application and demand.
+  non_obvious_note: Splitting usually pays for itself on fertiliser saved
+    alone, so it is one of the very few biodiversity-positive interventions
+    with a negative net cost - which makes it the right first ask when
+    willingness to invest is the binding constraint rather than knowledge.
+  effects:
+    - metric: fertilizer_runoff
+      direction: decrease
+      low: 25
+      high: 60
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.78
+      evidence: [watershed_india]
+    - metric: water_quality
+      direction: increase
+      low: 15
+      high: 40
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.72
+      evidence: [watershed_india]
+    - metric: nitrogen_availability
+      direction: increase
+      low: 10
+      high: 30
+      unit: percent_relative
+      time_horizon: short
+      months: 12
+      confidence: 0.74
+      evidence: [fao_recarbonizing]
+    - metric: yield_stability
+      direction: increase
+      low: 5
+      high: 18
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.66
+      evidence: [fao_recarbonizing]
+  eligibility:
+    - type: required
+      conditions:
+        land_use_type: {in: [cropland]}
+    - type: preferred
+      conditions:
+        fertilizer_runoff: {min: 0.3}
+
+- key: deficit_irrigation_scheduling
+  name: Deficit irrigation with evapotranspiration scheduling
+  category: water
+  mechanism_class: demand_side_water
+  cost_tier: low
+  labour_tier: medium
+  description: Irrigate to a planned fraction of full evapotranspiration
+    demand, timed to protect only the water-sensitive growth stages.
+  mechanism: Most yield loss from water stress is concentrated in a narrow
+    phenological window; protecting that window and accepting stress elsewhere
+    holds yield while cutting total withdrawal substantially.
+  non_obvious_note: The freed water is the point. Reduced withdrawal sustains
+    dry-season baseflow and shallow groundwater, which is what supports
+    off-field aquatic and riparian biodiversity - a biodiversity gain delivered
+    by an irrigation-scheduling decision, which is not where anyone looks for
+    one.
+  effects:
+    - metric: groundwater_recharge
+      direction: increase
+      low: 10
+      high: 35
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.66
+      evidence: [watershed_india]
+    - metric: water_quality
+      direction: increase
+      low: 10
+      high: 30
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.6
+      evidence: [watershed_india]
+    - metric: soil_salinity
+      direction: decrease
+      low: 5
+      high: 20
+      unit: percent_relative
+      time_horizon: long
+      months: 48
+      confidence: 0.55
+      note: Applies where over-irrigation is driving a rising saline water table.
+      evidence: [fao_soil_status]
+    - metric: yield_stability
+      direction: increase
+      low: 3
+      high: 12
+      unit: percent_relative
+      time_horizon: medium
+      months: 24
+      confidence: 0.6
+      evidence: [ipcc_srccl_ch6]
+  eligibility:
+    - type: required
+      conditions:
+        is_irrigated: {equals: true}

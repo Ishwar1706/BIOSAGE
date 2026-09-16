@@ -1,0 +1,435 @@
+# ===========================================================================
+# METRICS — the environmental variables BioSage can reason about.
+#
+# Fields:
+#   key                machine name, referenced by relations and effects
+#   family             soil | water | land_use | biodiversity | climate | human_impact
+#   degraded_below/above  threshold that marks the site as deficient on this metric
+#   information_value  0..1, how much knowing this value narrows the answer.
+#                      Drives which clarifying question gets asked FIRST.
+# ===========================================================================
+
+# ------------------------------- SOIL -------------------------------------
+- key: soil_organic_carbon
+  display_name: Soil organic carbon
+  family: soil
+  unit: percent
+  typical_min: 0.1
+  typical_max: 4.0
+  degraded_below: 0.5
+  information_value: 0.95
+  description: Organic carbon in the topsoil (0-15 cm). The single strongest
+    integrator of soil function - drives aggregate stability, water retention,
+    nutrient cycling and microbial habitat.
+
+- key: soil_ph
+  display_name: Soil pH
+  family: soil
+  unit: pH
+  typical_min: 4.0
+  typical_max: 9.5
+  degraded_below: 5.5
+  degraded_above: 8.5
+  information_value: 0.8
+  description: Controls nutrient availability and which interventions are even
+    chemically viable.
+
+- key: soil_moisture
+  display_name: Soil moisture
+  family: soil
+  unit: percent_vwc
+  typical_min: 3
+  typical_max: 45
+  degraded_below: 12
+  information_value: 0.7
+  description: Volumetric water content in the root zone.
+
+- key: aggregate_stability
+  display_name: Soil aggregate stability
+  family: soil
+  unit: index_0_1
+  typical_min: 0.1
+  typical_max: 0.95
+  degraded_below: 0.35
+  information_value: 0.4
+  description: Resistance of soil crumbs to slaking. Mediates infiltration and
+    erosion resistance.
+
+- key: soil_microbial_diversity
+  display_name: Soil microbial diversity
+  family: soil
+  unit: shannon_index
+  typical_min: 1.0
+  typical_max: 6.0
+  degraded_below: 2.5
+  information_value: 0.35
+  description: Diversity of the soil microbiome, including mycorrhizal fungi.
+
+- key: soil_fauna_abundance
+  display_name: Soil fauna abundance
+  family: soil
+  unit: individuals_per_m2
+  typical_min: 10
+  typical_max: 1200
+  degraded_below: 120
+  information_value: 0.3
+  description: Earthworms, collembola, mites - the macro/meso decomposer guild.
+
+- key: nitrogen_availability
+  display_name: Plant-available nitrogen
+  family: soil
+  unit: kg_per_ha
+  typical_min: 20
+  typical_max: 300
+  degraded_below: 120
+  information_value: 0.5
+  description: Mineral N in the root zone.
+
+- key: soil_erosion_rate
+  display_name: Soil erosion rate
+  family: soil
+  unit: t_per_ha_per_yr
+  typical_min: 0.1
+  typical_max: 60
+  degraded_above: 10
+  information_value: 0.6
+  description: Annual topsoil loss to water and wind.
+
+- key: soil_salinity
+  display_name: Soil salinity / sodicity
+  family: soil
+  unit: dS_per_m
+  typical_min: 0.1
+  typical_max: 16
+  degraded_above: 4
+  information_value: 0.55
+  description: Electrical conductivity of the saturation extract; high values
+    contraindicate several interventions.
+
+# ------------------------------- WATER ------------------------------------
+- key: water_holding_capacity
+  display_name: Plant-available water holding capacity
+  family: water
+  unit: mm_per_m
+  typical_min: 30
+  typical_max: 220
+  degraded_below: 90
+  information_value: 0.45
+  description: Water the soil can store and release to roots.
+
+- key: infiltration_rate
+  display_name: Infiltration rate
+  family: water
+  unit: mm_per_hr
+  typical_min: 1
+  typical_max: 120
+  degraded_below: 12
+  information_value: 0.4
+  description: How fast rainfall enters the soil rather than running off.
+
+- key: groundwater_recharge
+  display_name: Groundwater recharge
+  family: water
+  unit: mm_per_yr
+  typical_min: 5
+  typical_max: 400
+  degraded_below: 40
+  information_value: 0.4
+  description: Net percolation to the aquifer.
+
+- key: water_quality
+  display_name: Surface water quality
+  family: water
+  unit: index_0_1
+  typical_min: 0.1
+  typical_max: 1.0
+  degraded_below: 0.5
+  information_value: 0.35
+  description: Composite of turbidity, nitrate and pesticide load in runoff.
+
+- key: drought_resilience
+  display_name: Drought resilience
+  family: water
+  unit: index_0_1
+  typical_min: 0.05
+  typical_max: 1.0
+  degraded_below: 0.4
+  information_value: 0.5
+  description: Ability of the system to maintain function through a dry spell.
+
+# ------------------------------ LAND USE ----------------------------------
+- key: land_use_type
+  display_name: Land use type
+  family: land_use
+  unit: category
+  information_value: 0.9
+  description: cropland | pasture | forest | agroforestry | fallow | degraded |
+    wetland | peri_urban. Gates almost every eligibility rule.
+
+- key: vegetation_cover
+  display_name: Ground vegetation cover
+  family: land_use
+  unit: percent
+  typical_min: 0
+  typical_max: 100
+  degraded_below: 45
+  information_value: 0.6
+  description: Fraction of soil surface covered by living or dead plant material.
+
+- key: canopy_cover
+  display_name: Woody canopy cover
+  family: land_use
+  unit: percent
+  typical_min: 0
+  typical_max: 100
+  degraded_below: 8
+  information_value: 0.5
+  description: Tree and shrub canopy fraction.
+
+- key: crop_diversity
+  display_name: Crop / planting diversity
+  family: land_use
+  unit: effective_species
+  typical_min: 1
+  typical_max: 12
+  degraded_below: 2
+  information_value: 0.85
+  description: Effective number of crop species in the rotation. A value of 1
+    means monoculture.
+
+- key: habitat_fragmentation
+  display_name: Habitat fragmentation
+  family: land_use
+  unit: index_0_1
+  typical_min: 0.05
+  typical_max: 1.0
+  degraded_above: 0.6
+  information_value: 0.55
+  description: Degree to which habitat is broken into small isolated patches.
+
+- key: structural_habitat_complexity
+  display_name: Structural habitat complexity
+  family: land_use
+  unit: index_0_1
+  typical_min: 0.05
+  typical_max: 1.0
+  degraded_below: 0.35
+  information_value: 0.45
+  description: Vertical layering and micro-habitat variety (litter, deadwood,
+    shrub layer, canopy).
+
+- key: floral_resource_continuity
+  display_name: Floral resource continuity
+  family: land_use
+  unit: index_0_1
+  typical_min: 0.0
+  typical_max: 1.0
+  degraded_below: 0.4
+  information_value: 0.65
+  description: Fraction of the growing season with nectar and pollen available.
+    A monoculture has a single narrow bloom window and therefore a near-zero
+    score for most of the year.
+
+- key: landscape_connectivity
+  display_name: Landscape connectivity
+  family: land_use
+  unit: index_0_1
+  typical_min: 0.05
+  typical_max: 1.0
+  degraded_below: 0.35
+  information_value: 0.4
+  description: Ability of organisms to move between habitat patches.
+
+# ---------------------------- BIODIVERSITY --------------------------------
+- key: plant_species_richness
+  display_name: Plant species richness
+  family: biodiversity
+  unit: species_count
+  typical_min: 2
+  typical_max: 180
+  degraded_below: 20
+  information_value: 0.6
+  description: Number of vascular plant species recorded on site.
+
+- key: pollinator_abundance
+  display_name: Pollinator abundance
+  family: biodiversity
+  unit: index_0_1
+  typical_min: 0.02
+  typical_max: 1.0
+  degraded_below: 0.35
+  information_value: 0.6
+  description: Relative abundance of bees, hoverflies and other flower visitors.
+
+- key: bird_species_richness
+  display_name: Bird species richness
+  family: biodiversity
+  unit: species_count
+  typical_min: 2
+  typical_max: 160
+  degraded_below: 18
+  information_value: 0.4
+  description: Number of bird species using the site.
+
+- key: natural_pest_control
+  display_name: Natural pest control
+  family: biodiversity
+  unit: index_0_1
+  typical_min: 0.05
+  typical_max: 1.0
+  degraded_below: 0.4
+  information_value: 0.45
+  description: Suppression of crop pests by predators and parasitoids.
+
+- key: functional_diversity
+  display_name: Functional diversity
+  family: biodiversity
+  unit: index_0_1
+  typical_min: 0.05
+  typical_max: 1.0
+  degraded_below: 0.4
+  information_value: 0.35
+  description: Spread of ecological roles present, not just species counts.
+
+- key: species_richness_observed
+  display_name: Observed species richness (GBIF)
+  family: biodiversity
+  unit: species_count
+  information_value: 0.3
+  description: Distinct species recorded in GBIF within the query radius. A
+    real-world observational baseline, not a model output.
+
+# ------------------------------ CLIMATE -----------------------------------
+- key: rainfall_annual
+  display_name: Annual rainfall
+  family: climate
+  unit: mm_per_yr
+  typical_min: 80
+  typical_max: 4000
+  degraded_below: 400
+  information_value: 0.9
+  description: Long-term mean annual precipitation. Gates most water-related
+    interventions.
+
+- key: rainfall_variability
+  display_name: Rainfall variability
+  family: climate
+  unit: coefficient_of_variation
+  typical_min: 0.1
+  typical_max: 1.2
+  degraded_above: 0.35
+  information_value: 0.5
+  description: Inter-annual coefficient of variation of rainfall.
+
+- key: mean_temperature
+  display_name: Mean annual temperature
+  family: climate
+  unit: celsius
+  typical_min: -5
+  typical_max: 35
+  information_value: 0.6
+  description: Long-term mean annual air temperature.
+
+- key: aridity_index
+  display_name: Aridity index
+  family: climate
+  unit: ratio_P_over_PET
+  typical_min: 0.02
+  typical_max: 2.5
+  degraded_below: 0.5
+  information_value: 0.7
+  description: Precipitation divided by potential evapotranspiration. Below
+    0.20 is arid, 0.20-0.50 semi-arid, 0.50-0.65 dry sub-humid.
+
+- key: carbon_sequestration_rate
+  display_name: Carbon sequestration rate
+  family: climate
+  unit: tCO2e_per_ha_per_yr
+  typical_min: 0
+  typical_max: 12
+  degraded_below: 0.3
+  information_value: 0.3
+  description: Net annual removal of CO2 into soil and biomass.
+
+- key: microclimate_buffering
+  display_name: Microclimate buffering
+  family: climate
+  unit: index_0_1
+  typical_min: 0.05
+  typical_max: 1.0
+  degraded_below: 0.35
+  information_value: 0.3
+  description: Moderation of temperature and vapour pressure deficit extremes
+    at plant level by canopy and ground cover.
+
+# --------------------------- HUMAN IMPACT ---------------------------------
+- key: pesticide_load
+  display_name: Pesticide load
+  family: human_impact
+  unit: index_0_1
+  typical_min: 0.0
+  typical_max: 1.0
+  degraded_above: 0.5
+  information_value: 0.6
+  description: Intensity and toxicity-weighted frequency of pesticide use.
+
+- key: fertilizer_runoff
+  display_name: Fertiliser runoff
+  family: human_impact
+  unit: index_0_1
+  typical_min: 0.0
+  typical_max: 1.0
+  degraded_above: 0.45
+  information_value: 0.45
+  description: Nutrient loss to surface and ground water.
+
+- key: grazing_pressure
+  display_name: Grazing pressure
+  family: human_impact
+  unit: index_0_1
+  typical_min: 0.0
+  typical_max: 1.0
+  degraded_above: 0.6
+  information_value: 0.5
+  description: Stocking rate relative to carrying capacity.
+
+- key: tillage_intensity
+  display_name: Tillage intensity
+  family: human_impact
+  unit: index_0_1
+  typical_min: 0.0
+  typical_max: 1.0
+  degraded_above: 0.55
+  information_value: 0.6
+  description: Frequency and depth of soil disturbance.
+
+- key: deforestation_rate
+  display_name: Deforestation / woody clearance rate
+  family: human_impact
+  unit: percent_per_yr
+  typical_min: 0
+  typical_max: 12
+  degraded_above: 0.6
+  information_value: 0.4
+  description: Annual loss of woody cover.
+
+- key: fire_frequency
+  display_name: Fire frequency
+  family: human_impact
+  unit: events_per_decade
+  typical_min: 0
+  typical_max: 10
+  degraded_above: 3
+  information_value: 0.3
+  description: Number of burn events per decade.
+
+- key: yield_stability
+  display_name: Yield stability
+  family: human_impact
+  unit: index_0_1
+  typical_min: 0.05
+  typical_max: 1.0
+  degraded_below: 0.5
+  information_value: 0.4
+  description: Inverse of inter-annual yield variability. The metric farmers
+    actually care about, and the bridge between ecology and adoption.

@@ -1,0 +1,60 @@
+# ===========================================================================
+# Local infrastructure.
+#
+#   docker compose up -d db     -> just PostgreSQL + pgvector (the usual case;
+#                                  run the app from your shell for hot reload)
+#   docker compose up           -> database + API + UI, all containerised
+# ===========================================================================
+services:
+  db:
+    # pgvector/pgvector ships Postgres with the vector extension pre-built.
+    image: pgvector/pgvector:pg16
+    container_name: biosage-db
+    environment:
+      POSTGRES_USER: biosage
+      POSTGRES_PASSWORD: biosage
+      POSTGRES_DB: biosage
+    ports:
+      - "5432:5432"
+    volumes:
+      - biosage_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U biosage -d biosage"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    container_name: biosage-api
+    command: uvicorn app.api:app --host 0.0.0.0 --port 8000
+    environment:
+      DATABASE_URL: postgresql+psycopg://biosage:biosage@db:5432/biosage
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+
+  ui:
+    build: .
+    container_name: biosage-ui
+    command: streamlit run ui/streamlit_app.py --server.address 0.0.0.0 --server.port 8501
+    environment:
+      DATABASE_URL: postgresql+psycopg://biosage:biosage@db:5432/biosage
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+    ports:
+      - "8501:8501"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+
+volumes:
+  biosage_pgdata:

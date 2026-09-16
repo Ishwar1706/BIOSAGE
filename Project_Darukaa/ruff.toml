@@ -1,0 +1,12 @@
+line-length = 100
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]   # long lines in seed data and prompts are intentional
+
+[lint.per-file-ignores]
+"tests/*"   = ["E402"]  # sys.path setup must precede imports
+"scripts/*" = ["E402"]
+"eval/*"    = ["E402"]
+"ui/*"      = ["E402"]

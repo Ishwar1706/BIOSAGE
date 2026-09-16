@@ -1,0 +1,43 @@
+# ---------------------------------------------------------------------------
+# BioSage dependencies
+# Pinned loosely (>=) so a fresh Codespace resolves quickly.
+# ---------------------------------------------------------------------------
+
+# --- Core web / API ---
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+streamlit>=1.39.0
+
+# --- Data / validation ---
+pydantic>=2.9.0
+pydantic-settings>=2.5.0
+PyYAML>=6.0.2
+numpy>=1.26.0
+pandas>=2.2.0
+
+# --- Database ---
+SQLAlchemy>=2.0.35
+psycopg[binary]>=3.2.0        # PostgreSQL driver (only needed for the Postgres path)
+pgvector>=0.3.0               # pgvector SQLAlchemy type
+
+# --- LLM orchestration (job-description stack) ---
+langchain>=0.3.0
+langchain-core>=0.3.0
+langchain-groq>=0.2.0         # Groq chat models -> openai/gpt-oss-120b
+langgraph>=0.2.30
+
+# --- Retrieval ---
+sentence-transformers>=3.0.0  # local embeddings (no OpenAI embedding API needed)
+rank-bm25>=0.2.2              # sparse/lexical retrieval fallback for SQLite
+
+# --- Reasoning ---
+networkx>=3.3                 # causal graph traversal
+
+# --- External environmental data APIs ---
+httpx>=0.27.0
+
+# --- Dev / test ---
+pytest>=8.3.0
+pytest-asyncio>=0.24.0
+ruff>=0.6.0
+python-dotenv>=1.0.1
