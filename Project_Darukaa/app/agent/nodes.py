@@ -1,17 +1,3 @@
-"""
-LangGraph nodes.
-
-Each function takes AgentState and returns a partial-state dict that LangGraph
-merges in.  Node order (see graph.py for the wiring):
-
-    intake -> geo_enrich -> gap_analyzer -+-> clarify -> END
-                                          |
-                                          +-> causal_reasoner -> matcher
-                                              -> retriever -> synthesizer
-                                              -> verifier -+-> synthesizer (retry)
-                                                           |
-                                                           +-> memory_writer -> END
-"""
 from __future__ import annotations
 
 import json

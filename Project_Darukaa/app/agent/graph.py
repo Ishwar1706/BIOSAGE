@@ -1,27 +1,3 @@
-"""
-LangGraph assembly and the public entry points.
-
-The graph is cyclic by design: the verifier can send a failed draft back to the
-synthesiser with structured feedback, up to `MAX_VERIFIER_RETRIES` times. That
-loop is the hallucination control, and it is the reason LangGraph is the right
-tool here rather than a linear chain.
-
-    intake ──► geo_enrich ──► gap_analyzer ──┬─(gaps)──► clarify ──► END
-                                             │
-                                             └─(ok)────► causal_reasoner
-                                                          │
-                                                          ▼
-                                                        matcher
-                                                          │
-                                                          ▼
-                                                       retriever
-                                                          │
-                                                          ▼
-                                            ┌──────► synthesizer
-                                            │             │
-                                     (retry)│             ▼
-                                            └────────  verifier ──► memory_writer ──► END
-"""
 from __future__ import annotations
 
 import time
