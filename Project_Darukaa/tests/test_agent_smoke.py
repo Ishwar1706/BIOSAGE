@@ -361,3 +361,117 @@ def test_verifier_report_is_always_present(seeded_database, stub_llm):
     report = response.verifier_report
     assert "passed" in report
     assert report["deterministic_checks"]["min_metrics_per_recommendation"] >= 3
+
+
+# ---------------------------------------------------------------------------
+# Follow-up handling — a chat message about the previous answer must not
+# re-run the full pipeline (regression test for a real reported failure:
+# "summarize that in bullets" produced an empty recommendation set and a
+# misleading eligibility-failure message).
+# ---------------------------------------------------------------------------
+def test_followup_message_does_not_reinvoke_the_full_pipeline(seeded_database, stub_llm, monkeypatch):
+    from app.agent import graph as agent_graph
+
+    # First turn: a real analysis, so there is something to follow up on.
+    first = run_agent(
+        message="",
+        slots={"soil_organic_carbon": {"value": 0.3, "provenance": "user_stated", "confidence": 0.9},
+               "rainfall_annual": {"value": 420, "provenance": "user_stated", "confidence": 0.9}},
+        context={"land_use_type": "cropland"},
+        goals=["pollinator_abundance"],
+    )
+    assert first.recommendations
+
+    called = {"graph_invoked": False}
+    real_build_graph = agent_graph.build_graph
+
+    def spying_build_graph():
+        called["graph_invoked"] = True
+        return real_build_graph()
+
+    monkeypatch.setattr(agent_graph, "build_graph", spying_build_graph)
+    monkeypatch.setattr(agent_graph, "chat", lambda system, user: "Here it is, shorter.")
+
+    second = agent_graph.run_agent(
+        message="can you summarize that in bullet points please",
+        session_id=first.session_id,
+    )
+
+    assert called["graph_invoked"] is False, "follow-up re-ran the full pipeline"
+    assert second.mode == "followup"
+    assert second.diagnosis == "Here it is, shorter."
+
+
+def test_followup_detector_recognises_common_phrasings():
+    from app.agent.graph import _looks_like_followup
+
+    for phrase in [
+        "can you summarize that in bullet points",
+        "make it shorter please",
+        "explain that again in simple language",
+        "TL;DR?",
+        "rephrase this in plain english",
+    ]:
+        assert _looks_like_followup(phrase), phrase
+
+
+def test_followup_detector_ignores_new_site_descriptions():
+    from app.agent.graph import _looks_like_followup
+
+    assert not _looks_like_followup(
+        "I have 10 hectares of pasture with heavy grazing pressure"
+    )
+    assert not _looks_like_followup("")
+
+
+def test_structured_input_never_takes_the_followup_path(seeded_database, stub_llm, monkeypatch):
+    """Even phrasing that matches the heuristic must not short-circuit when
+    the caller is providing structured data (the JSON/form input tabs)."""
+    from app.agent import graph as agent_graph
+
+    first = run_agent(
+        message="",
+        slots={"soil_organic_carbon": {"value": 0.3, "provenance": "user_stated", "confidence": 0.9},
+               "rainfall_annual": {"value": 420, "provenance": "user_stated", "confidence": 0.9}},
+        context={"land_use_type": "cropland"},
+        goals=["pollinator_abundance"],
+    )
+
+    called = {"graph_invoked": False}
+    real_build_graph = agent_graph.build_graph
+
+    def spying_build_graph():
+        called["graph_invoked"] = True
+        return real_build_graph()
+
+    monkeypatch.setattr(agent_graph, "build_graph", spying_build_graph)
+
+    agent_graph.run_agent(
+        message="",  # structured path, message empty
+        session_id=first.session_id,
+        slots={"soil_ph": {"value": 6.0, "provenance": "user_stated", "confidence": 0.9}},
+    )
+    assert called["graph_invoked"] is True
+
+
+def test_followup_survives_llm_failure_gracefully(seeded_database, stub_llm, monkeypatch):
+    from app.agent import graph as agent_graph
+
+    first = run_agent(
+        message="",
+        slots={"soil_organic_carbon": {"value": 0.3, "provenance": "user_stated", "confidence": 0.9},
+               "rainfall_annual": {"value": 420, "provenance": "user_stated", "confidence": 0.9}},
+        context={"land_use_type": "cropland"},
+        goals=["pollinator_abundance"],
+    )
+
+    def boom(system, user):
+        raise RuntimeError("simulated API failure")
+
+    monkeypatch.setattr(agent_graph, "chat", boom)
+
+    second = agent_graph.run_agent(
+        message="summarize that in short please", session_id=first.session_id,
+    )
+    assert second.mode == "followup"
+    assert "try again" in second.diagnosis.lower() or "couldn't reach" in second.diagnosis.lower()

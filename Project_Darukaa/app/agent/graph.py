@@ -1,5 +1,30 @@
+"""
+LangGraph assembly and the public entry points.
+
+The graph is cyclic by design: the verifier can send a failed draft back to the
+synthesiser with structured feedback, up to `MAX_VERIFIER_RETRIES` times. That
+loop is the hallucination control, and it is the reason LangGraph is the right
+tool here rather than a linear chain.
+
+    intake ──► geo_enrich ──► gap_analyzer ──┬─(gaps)──► clarify ──► END
+                                             │
+                                             └─(ok)────► causal_reasoner
+                                                          │
+                                                          ▼
+                                                        matcher
+                                                          │
+                                                          ▼
+                                                       retriever
+                                                          │
+                                                          ▼
+                                            ┌──────► synthesizer
+                                            │             │
+                                     (retry)│             ▼
+                                            └────────  verifier ──► memory_writer ──► END
+"""
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from functools import lru_cache
@@ -21,6 +46,7 @@ from app.agent.nodes import (
 )
 from app.agent.state import AgentState
 from app.db import session_scope
+from app.llm import chat
 from app.models import Message, Session, SiteProfile
 from app.schemas import AnalysisResponse
 
@@ -113,8 +139,16 @@ def load_session_state(session_id: str) -> dict[str, Any]:
             .all()
         )
         history = [{"role": m.role, "content": m.content} for m in messages][-10:]
+
+        last_trace: dict[str, Any] = {}
+        for message in reversed(messages):
+            if message.role == "assistant" and (message.trace or {}).get("recommendations"):
+                last_trace = message.trace or {}
+                break
+
         if profile is None:
-            return {"history": history, "slots": {}, "goals": [], "context": {}}
+            return {"history": history, "slots": {}, "goals": [], "context": {},
+                     "last_trace": last_trace}
         return {
             "history": history,
             "slots": profile.slots or {},
@@ -122,10 +156,85 @@ def load_session_state(session_id: str) -> dict[str, Any]:
             "latitude": profile.latitude,
             "longitude": profile.longitude,
             "area_hectares": profile.area_hectares,
+            "last_trace": last_trace,
             "region_note": profile.region_note or "",
             "geo_enriched": bool(profile.geo_enriched),
             "context": {},
         }
+
+
+# ---------------------------------------------------------------------------
+# Follow-up detection
+#
+# A message like "summarize that in bullets" or "make it shorter" is a
+# question ABOUT the previous answer, not a new site description. Running the
+# full pipeline for it wastes several LLM calls, frequently returns an empty
+# result (nothing new to score), and — as observed in practice — can surface
+# a confusing "no recommendation passed eligibility" message that has nothing
+# to do with eligibility. This heuristic catches the common phrasings so those
+# turns are answered directly from what was already produced.
+# ---------------------------------------------------------------------------
+_FOLLOWUP_PATTERNS = re.compile(
+    r"\b(summar|in short|in brief|shorter|simplify|simpler|simple language|"
+    r"tl;?dr|rephrase|re-?word|condense|bullet points?|fewer words|"
+    r"explain (that|it|this) again|what does that mean|say that again|"
+    r"can you shorten|make it shorter|in plain (english|language))\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_followup(message: str) -> bool:
+    return bool(message.strip()) and bool(_FOLLOWUP_PATTERNS.search(message))
+
+
+def _answer_followup(
+    session_id: str, message: str, last_trace: dict[str, Any], prior: dict[str, Any], started: float
+) -> AnalysisResponse:
+    """Answer a follow-up question from the previous turn's output only.
+
+    No graph invocation, no re-scoring, no re-retrieval — just one plain-text
+    LLM call constrained to the material already produced, which is both
+    cheaper and immune to the "no recommendation passed eligibility" failure
+    mode that a full re-run of an empty-diff message could hit.
+    """
+    from app.agent.prompts import FOLLOWUP_SYSTEM
+
+    context = {
+        "previous_site_summary": last_trace.get("site_summary", ""),
+        "previous_recommendations": last_trace.get("recommendations", []),
+    }
+    try:
+        reply = chat(
+            FOLLOWUP_SYSTEM,
+            f"Previous analysis:\n{context}\n\nFollow-up question: {message}",
+        )
+    except Exception as exc:
+        reply = (
+            "I couldn't reach the model to answer that follow-up "
+            f"({type(exc).__name__}). Your site profile is still saved — "
+            "try asking again, or start a new analysis."
+        )
+
+    with session_scope() as session:
+        session.add(Message(session_id=session_id, role="user", content=message))
+        session.add(
+            Message(
+                session_id=session_id, role="assistant", content=reply,
+                trace={"mode": "followup", "recommendations": last_trace.get("recommendations", [])},
+            )
+        )
+
+    return AnalysisResponse(
+        session_id=session_id,
+        mode="followup",
+        diagnosis=reply,
+        profile={
+            "slots": prior.get("slots", {}), "context": prior.get("context", {}),
+            "goals": prior.get("goals", []), "latitude": prior.get("latitude"),
+            "longitude": prior.get("longitude"), "area_hectares": prior.get("area_hectares"),
+        },
+        elapsed_seconds=round(time.perf_counter() - started, 2),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -152,6 +261,14 @@ def run_agent(
     started = time.perf_counter()
     session_id = ensure_session(session_id)
     prior = load_session_state(session_id)
+
+    # A plain chat follow-up ("summarize that", "make it shorter") about an
+    # existing analysis is answered directly, without re-running the pipeline.
+    # Structured input (slots/context/goals/coordinates) always means the user
+    # is providing new site data, so it never takes this path.
+    is_pure_chat = not any([slots, context, goals, latitude, longitude, area_hectares])
+    if is_pure_chat and _looks_like_followup(message) and prior.get("last_trace", {}).get("recommendations"):
+        return _answer_followup(session_id, message, prior["last_trace"], prior, started)
 
     merged_slots = {**(prior.get("slots") or {}), **(slots or {})}
     merged_context = {**(prior.get("context") or {}), **(context or {})}
@@ -219,4 +336,7 @@ def run_agent(
         verifier_report=final.get("verifier_report", {}),
         warnings=final.get("warnings", []),
         elapsed_seconds=round(time.perf_counter() - started, 2),
+        eligibility_trace=final.get("eligibility_trace", []),
+        data_source_status=final.get("data_source_status", {}),
+        site_health=final.get("site_health", {}),
     )

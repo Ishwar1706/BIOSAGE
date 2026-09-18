@@ -1,3 +1,17 @@
+"""
+LangGraph nodes.
+
+Each function takes AgentState and returns a partial-state dict that LangGraph
+merges in.  Node order (see graph.py for the wiring):
+
+    intake -> geo_enrich -> gap_analyzer -+-> clarify -> END
+                                          |
+                                          +-> causal_reasoner -> matcher
+                                              -> retriever -> synthesizer
+                                              -> verifier -+-> synthesizer (retry)
+                                                           |
+                                                           +-> memory_writer -> END
+"""
 from __future__ import annotations
 
 import json
@@ -16,7 +30,9 @@ from app.knowledge.causal_graph import get_causal_graph
 from app.knowledge.retriever import HybridRetriever
 from app.knowledge.scoring import (
     ScoredIntervention,
+    compute_site_health,
     deficient_metrics,
+    evaluate_all_for_transparency,
     score_interventions,
     slot_value,
 )
@@ -153,7 +169,7 @@ def geo_enrich_node(state: AgentState) -> dict:
 
     # The UI can widen the GBIF search radius; default to 10 km.
     radius_km = float((state.get("context") or {}).get("gbif_radius_km") or 10.0)
-    fetched, warnings = enrich(float(lat), float(lon), radius_km=radius_km)
+    fetched, warnings, source_status = enrich(float(lat), float(lon), radius_km=radius_km)
     slots = dict(state.get("slots") or {})
     for key, value in fetched.items():
         if key not in slots:  # never overwrite what the user told us
@@ -163,6 +179,7 @@ def geo_enrich_node(state: AgentState) -> dict:
         "slots": slots,
         "geo_enriched": True,
         "warnings": list(state.get("warnings") or []) + warnings,
+        "data_source_status": {**(state.get("data_source_status") or {}), **source_status},
     }
 
 
@@ -444,6 +461,16 @@ def matcher_node(state: AgentState) -> dict:
                         set(item.eligibility.unknowns) if item.eligibility else []
                     ),
                     "effect_ids": [e.id for e in item.effects],
+                    # Decomposed ranking components — same numbers that produced
+                    # `score`, exposed so the UI can show WHY something ranked
+                    # where it did rather than asserting it opaquely.
+                    "score_breakdown": {
+                        "leverage_score": item.raw_leverage_score,
+                        "confidence_score": item.confidence,
+                        "context_match_score": item.context_match,
+                        "feasibility_score": item.feasibility,
+                        "final_score": item.score,
+                    },
                     "effects": [
                         {
                             "metric": e.metric_key,
@@ -466,13 +493,54 @@ def matcher_node(state: AgentState) -> dict:
                 }
             )
 
+        # Full pass/fail explainability for EVERY intervention in the
+        # catalogue, not just the ones that made the cut. Deterministic —
+        # no LLM involved — so a rejection is exactly as auditable as an
+        # acceptance.
+        eligibility_trace = [
+            {
+                "key": r.key,
+                "name": r.name,
+                "category": r.category,
+                "eligible": r.eligible,
+                "summary": r.summary,
+                "checks": [
+                    {
+                        "rule_type": c.rule_type,
+                        "field": c.field,
+                        "field_label": c.field_label,
+                        "requirement": c.requirement,
+                        "observed": c.observed,
+                        "passed": c.passed,
+                        "note": c.note,
+                    }
+                    for c in r.checks
+                ],
+            }
+            for r in evaluate_all_for_transparency(
+                interventions, rules_by_intervention, slots, context, metrics
+            )
+        ]
+
+        site_health = compute_site_health(
+            slots=slots,
+            metrics=metrics,
+            deficient=state.get("deficient") or [],
+            top_candidate=scored[0] if scored else None,
+        )
+
     warnings = list(state.get("warnings") or [])
     if not candidates:
         warnings.append(
-            "No interventions passed the eligibility filter for this site. "
+            "No management strategy passed the eligibility filter for this site. "
             "Widen the profile or relax a constraint."
         )
-    return {"candidates": candidates, "warnings": warnings}
+    return {
+        "candidates": candidates,
+        "warnings": warnings,
+        "eligibility_trace": eligibility_trace,
+        "site_health": site_health,
+    }
 
 
 # ===========================================================================
@@ -818,6 +886,20 @@ def memory_writer_node(state: AgentState) -> dict:
                     "pathways": [p["explanation"] for p in (state.get("pathways") or [])[:5]],
                     "verifier": state.get("verifier_report"),
                     "retrieval_backend": (state.get("retrieval") or {}).get("backend"),
+                    # Full write-ups, kept so a follow-up turn ("summarize that",
+                    # "make it shorter") can be answered from what was already
+                    # produced, without re-running the whole reasoning pipeline.
+                    "recommendations": [
+                        {
+                            "title": r.get("title"),
+                            "what_to_do": r.get("what_to_do"),
+                            "why_it_works": r.get("why_it_works"),
+                            "confidence_label": r.get("confidence_label"),
+                            "time_horizon": r.get("time_horizon"),
+                        }
+                        for r in (state.get("recommendations") or [])
+                    ],
+                    "site_summary": state.get("site_summary", ""),
                 },
             )
         )

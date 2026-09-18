@@ -234,7 +234,7 @@ class AnalysisResponse(BaseModel):
     """The full agent output."""
 
     session_id: str
-    mode: Literal["analysis", "clarify"] = "analysis"
+    mode: Literal["analysis", "clarify", "followup"] = "analysis"
     site_summary: str = ""
     diagnosis: str = ""
     recommendations: list[Recommendation] = Field(default_factory=list)
@@ -246,6 +246,13 @@ class AnalysisResponse(BaseModel):
     verifier_report: dict[str, Any] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
     elapsed_seconds: float = 0.0
+    # Full pass/fail explainability for every intervention considered,
+    # deterministic and LLM-free — powers the "Eligibility Analysis" view.
+    eligibility_trace: list[dict[str, Any]] = Field(default_factory=list)
+    # {"SoilGrids": "ok", "Open-Meteo climate": "unavailable", ...}
+    data_source_status: dict[str, str] = Field(default_factory=dict)
+    # Executive summary: {"score": int, "major_risks": [...], "priority_recommendation": {...}}
+    site_health: dict[str, Any] = Field(default_factory=dict)
 
 
 # ===========================================================================

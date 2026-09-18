@@ -265,3 +265,125 @@ def test_dedupe_is_order_preserving():
     items = [_Item("a", "m1", 3), _Item("b", "m1", 2), _Item("c", "m2", 1)]
     kept = dedupe_by_mechanism(items)
     assert [i.intervention.key for i in kept] == ["a", "c"]
+
+
+# ---------------------------------------------------------------------------
+# Eligibility explainability (Part 1 of the product-redesign request)
+# ---------------------------------------------------------------------------
+def test_transparency_covers_every_intervention_not_just_eligible_ones(seeded_database):
+    """A rejected intervention must be exactly as inspectable as an accepted one."""
+    from app.knowledge.scoring import evaluate_all_for_transparency
+
+    with session_scope() as session:
+        interventions, effects, rules, tiers = _load_scoring_inputs(session)
+        metrics = {m.key: m for m in session.query(Metric).all()}
+        reports = evaluate_all_for_transparency(
+            interventions, rules, {"rainfall_annual": {"value": 420}},
+            {"land_use_type": "cropland"}, metrics,
+        )
+    assert len(reports) == len(interventions)
+    by_key = {r.key: r for r in reports}
+    assert by_key["alley_cropping"].eligible is False
+    assert by_key["alley_cropping"].failed_checks
+    assert "700" in by_key["alley_cropping"].failed_checks[0].requirement
+
+
+def test_transparency_reports_observed_and_required_values(seeded_database):
+    from app.knowledge.scoring import evaluate_all_for_transparency
+
+    with session_scope() as session:
+        interventions, effects, rules, tiers = _load_scoring_inputs(session)
+        metrics = {m.key: m for m in session.query(Metric).all()}
+        reports = evaluate_all_for_transparency(
+            interventions, rules, {"rainfall_annual": {"value": 420}}, {}, metrics,
+        )
+    by_key = {r.key: r for r in reports}
+    check = by_key["alley_cropping"].failed_checks[0]
+    assert "420" in check.observed
+    assert check.passed is False
+
+
+def test_transparency_unknown_fields_are_flagged_not_failed(seeded_database):
+    from app.knowledge.scoring import evaluate_all_for_transparency
+
+    with session_scope() as session:
+        interventions, effects, rules, tiers = _load_scoring_inputs(session)
+        reports = evaluate_all_for_transparency(interventions, rules, {}, {}, {})
+    by_key = {r.key: r for r in reports}
+    report = by_key["alley_cropping"]
+    assert report.eligible is True  # unknowns don't disqualify
+    assert report.unknown_checks
+
+
+def test_eligible_interventions_sort_before_rejected_ones(seeded_database):
+    from app.knowledge.scoring import evaluate_all_for_transparency
+
+    with session_scope() as session:
+        interventions, effects, rules, tiers = _load_scoring_inputs(session)
+        reports = evaluate_all_for_transparency(
+            interventions, rules, {"rainfall_annual": {"value": 420}},
+            {"land_use_type": "cropland"}, {},
+        )
+    eligible_flags = [r.eligible for r in reports]
+    # Once we see the first False, every subsequent entry must also be False.
+    first_false = eligible_flags.index(False) if False in eligible_flags else len(eligible_flags)
+    assert all(eligible_flags[:first_false])
+
+
+# ---------------------------------------------------------------------------
+# Site health score (Part 5 of the product-redesign request)
+# ---------------------------------------------------------------------------
+def test_site_health_score_is_bounded(seeded_database, semi_arid_site):
+    from app.knowledge.scoring import compute_site_health
+
+    with session_scope() as session:
+        metrics = {m.key: m for m in session.query(Metric).all()}
+    health = compute_site_health(
+        semi_arid_site["slots"], metrics, ["soil_organic_carbon", "crop_diversity"], None
+    )
+    assert 10 <= health["score"] <= 100
+
+
+def test_site_health_score_drops_with_more_deficiencies(seeded_database, semi_arid_site):
+    from app.knowledge.scoring import compute_site_health
+
+    with session_scope() as session:
+        metrics = {m.key: m for m in session.query(Metric).all()}
+    healthy = compute_site_health(semi_arid_site["slots"], metrics, [], None)
+    degraded = compute_site_health(
+        semi_arid_site["slots"], metrics,
+        ["soil_organic_carbon", "crop_diversity", "pollinator_abundance"], None,
+    )
+    assert degraded["score"] < healthy["score"]
+
+
+def test_site_health_major_risks_are_human_readable(seeded_database, semi_arid_site):
+    from app.knowledge.scoring import compute_site_health
+
+    with session_scope() as session:
+        metrics = {m.key: m for m in session.query(Metric).all()}
+    health = compute_site_health(
+        semi_arid_site["slots"], metrics, ["soil_organic_carbon"], None
+    )
+    assert health["major_risks"]
+    assert "carbon" in health["major_risks"][0].lower()
+
+
+def test_site_health_includes_priority_recommendation_when_given(seeded_database, semi_arid_site):
+    from app.knowledge.causal_graph import get_causal_graph
+    from app.knowledge.scoring import compute_site_health
+
+    graph = get_causal_graph()
+    leverage = graph.leverage_scores(semi_arid_site["goals"])
+    with session_scope() as session:
+        interventions, effects, rules, tiers = _load_scoring_inputs(session)
+        metrics = {m.key: m for m in session.query(Metric).all()}
+        scored = score_interventions(
+            interventions, effects, rules,
+            semi_arid_site["slots"], semi_arid_site["context"],
+            semi_arid_site["goals"], leverage, graph, tiers,
+        )
+        health = compute_site_health(
+            semi_arid_site["slots"], metrics, ["soil_organic_carbon"], scored[0]
+        )
+    assert health["priority_recommendation"]["key"] == scored[0].intervention.key

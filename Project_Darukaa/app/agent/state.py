@@ -31,6 +31,9 @@ class AgentState(TypedDict, total=False):
     pathways: list[dict]
     candidates: list[dict]           # serialised ScoredIntervention summaries
     retrieval: dict                  # RetrievalTrace as dict
+    eligibility_trace: list[dict]    # pass/fail explainability for EVERY intervention
+    data_source_status: dict[str, str]   # {"SoilGrids": "ok", ...}
+    site_health: dict                # {"score": int, "major_risks": [...], "priority_recommendation": {...}}
 
     # --- clarification -----------------------------------------------------
     gaps: list[dict]

@@ -39,6 +39,12 @@ class ScoredIntervention:
     confidence: float = 0.0
     context_match: float = 1.0
     rationale: list[str] = field(default_factory=list)
+    # Decomposed components of `score`, kept for transparency in the UI.
+    # score == raw_leverage_score * feasibility * context_match (rounded).
+    # Exposing them separately answers "why did this rank where it did?"
+    # without changing the ranking formula itself.
+    raw_leverage_score: float = 0.0
+    feasibility: float = 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -277,6 +283,8 @@ def score_interventions(
                 confidence=confidence,
                 context_match=round(context_match, 3),
                 rationale=rationale[:4],
+                raw_leverage_score=round(raw_score, 4),
+                feasibility=round(feasibility, 3),
             )
         )
 
@@ -299,3 +307,261 @@ def dedupe_by_mechanism(scored: list[ScoredIntervention]) -> list[ScoredInterven
         seen.add(mechanism)
         kept.append(item)
     return kept
+
+
+# ===========================================================================
+# ELIGIBILITY EXPLAINABILITY
+#
+# Added so that a REJECTED intervention is as inspectable as an accepted one.
+# This produces a human-readable, per-rule breakdown of exactly which
+# condition passed or failed, with the observed and expected values — no LLM
+# involved. The eligibility logic already decided pass/fail; this only
+# renders that decision legibly.
+# ===========================================================================
+_FIELD_LABELS = {
+    "rainfall_annual": "Annual rainfall",
+    "land_use_type": "Land use",
+    "soil_ph": "Soil pH",
+    "soil_salinity": "Soil salinity",
+    "area_hectares": "Area",
+    "slope_percent": "Slope",
+    "is_irrigated": "Irrigation",
+    "has_watercourse": "Watercourse present",
+    "pesticide_load": "Pesticide load",
+    "fertilizer_runoff": "Fertiliser runoff",
+    "tillage_intensity": "Tillage intensity",
+    "soil_erosion_rate": "Soil erosion rate",
+    "labour_availability": "Labour availability",
+}
+
+
+def _field_label(field_name: str, metrics: dict[str, Metric] | None = None) -> str:
+    """Human-readable label for a condition field, preferring the metric catalogue."""
+    if metrics and field_name in metrics:
+        return metrics[field_name].display_name
+    return _FIELD_LABELS.get(field_name, field_name.replace("_", " ").capitalize())
+
+
+def _pretty_unit(unit: str) -> str:
+    """'mm_per_yr' -> 'mm/yr'; 'percent' -> '%'. Cosmetic only."""
+    if not unit:
+        return ""
+    if unit == "percent":
+        return "%"
+    return unit.replace("_per_", "/").replace("_", " ")
+
+
+def _predicate_text(field_label: str, predicate: dict, unit: str = "") -> str:
+    """Render a JSON predicate as a plain-English requirement, e.g.
+    'Annual rainfall >= 700 mm'.
+    """
+    unit = _pretty_unit(unit)
+    suffix = f" {unit}" if unit else ""
+    if "equals" in predicate:
+        return f"{field_label} = {predicate['equals']}"
+    if "in" in predicate:
+        return f"{field_label} in {', '.join(str(v) for v in predicate['in'])}"
+    if "not_in" in predicate:
+        return f"{field_label} not in {', '.join(str(v) for v in predicate['not_in'])}"
+    parts = []
+    if "min" in predicate:
+        parts.append(f">= {predicate['min']:g}{suffix}")
+    if "max" in predicate:
+        parts.append(f"<= {predicate['max']:g}{suffix}")
+    return f"{field_label} {' and '.join(parts)}" if parts else field_label
+
+
+def _observed_text(observed: Any, unit: str = "") -> str:
+    unit = _pretty_unit(unit)
+    if observed is None:
+        return "Unknown (not provided)"
+    if isinstance(observed, (int, float)):
+        return f"{observed:g}{f' {unit}' if unit else ''}"
+    return f"{observed}{f' {unit}' if unit else ''}"
+
+
+@dataclass
+class RuleCheck:
+    """One evaluated eligibility rule, fully explained."""
+
+    rule_type: str
+    field: str
+    field_label: str
+    requirement: str
+    observed: str
+    passed: bool | None   # None = unknown, could not be evaluated
+    note: str = ""
+
+
+@dataclass
+class InterventionEligibilityReport:
+    """Full transparency record for ONE intervention, whether it passed or not."""
+
+    key: str
+    name: str
+    category: str
+    eligible: bool
+    checks: list[RuleCheck] = field(default_factory=list)
+    failed_checks: list[RuleCheck] = field(default_factory=list)
+    unknown_checks: list[RuleCheck] = field(default_factory=list)
+    summary: str = ""
+
+
+def evaluate_all_for_transparency(
+    interventions: list[Intervention],
+    rules_by_intervention: dict[str, list[EligibilityRule]],
+    slots: dict[str, Any],
+    context: dict[str, Any],
+    metrics: dict[str, Metric] | None = None,
+) -> list[InterventionEligibilityReport]:
+    """Evaluate EVERY intervention in the catalogue (not just eligible ones).
+
+    This is what powers the "Eligibility Analysis" view: a rejected
+    intervention is exactly as inspectable as an accepted one. No LLM is
+    involved — every line here comes directly from the eligibility rules.
+    """
+    lookup = {**{k: slot_value(slots, k) for k in slots}, **context}
+    reports: list[InterventionEligibilityReport] = []
+
+    for intervention in interventions:
+        rules = rules_by_intervention.get(intervention.id, [])
+        checks: list[RuleCheck] = []
+        eligible = True
+
+        for rule in rules:
+            for field_name, predicate in (rule.conditions or {}).items():
+                observed = lookup.get(field_name)
+                result = _test_condition(observed, predicate)
+                metric = metrics.get(field_name) if metrics else None
+                unit = metric.unit if metric else ""
+                label = _field_label(field_name, metrics)
+                requirement = _predicate_text(label, predicate, unit)
+
+                if rule.rule_type == "contraindication":
+                    passed = (not result) if result is not None else None
+                    note = rule.note or f"Contraindicated when {requirement.lower()}"
+                else:
+                    passed = result
+                    note = rule.note or ""
+
+                if passed is False:
+                    eligible = False
+
+                checks.append(
+                    RuleCheck(
+                        rule_type=rule.rule_type,
+                        field=field_name,
+                        field_label=label,
+                        requirement=requirement,
+                        observed=_observed_text(observed, unit),
+                        passed=passed,
+                        note=note,
+                    )
+                )
+
+        failed = [c for c in checks if c.passed is False]
+        unknown = [c for c in checks if c.passed is None]
+
+        if not checks:
+            summary = "No site-specific requirements — eligible by default."
+        elif eligible and not unknown:
+            summary = "All requirements satisfied."
+        elif eligible and unknown:
+            summary = (
+                f"Eligible so far; {len(unknown)} condition(s) unverified "
+                "because the value is not yet known."
+            )
+        else:
+            summary = failed[0].note or f"Failed: {failed[0].requirement}"
+
+        reports.append(
+            InterventionEligibilityReport(
+                key=intervention.key,
+                name=intervention.name,
+                category=intervention.category,
+                eligible=eligible,
+                checks=checks,
+                failed_checks=failed,
+                unknown_checks=unknown,
+                summary=summary,
+            )
+        )
+
+    # Eligible first, then by how close a rejected one came (fewest failures).
+    reports.sort(key=lambda r: (not r.eligible, len(r.failed_checks)))
+    return reports
+
+
+# ===========================================================================
+# SITE HEALTH SCORE (executive summary)
+#
+# A single 0-100 number and a short risk list, computed deterministically
+# from the same deficiency thresholds the reasoning engine already uses — no
+# separate model, no new subjective judgement introduced.
+# ===========================================================================
+def _severity(value: float, metric: Metric) -> float:
+    """0..1 how far past its threshold a deficient value sits, capped at 1."""
+    if metric.degraded_below is not None and value < metric.degraded_below:
+        span = metric.degraded_below - (metric.typical_min or 0)
+        return min(1.0, (metric.degraded_below - value) / span) if span > 0 else 0.5
+    if metric.degraded_above is not None and value > metric.degraded_above:
+        span = (metric.typical_max or metric.degraded_above * 2) - metric.degraded_above
+        return min(1.0, (value - metric.degraded_above) / span) if span > 0 else 0.5
+    return 0.0
+
+
+def _risk_phrase(metric: Metric, value: float) -> str:
+    """'Low Soil Organic Carbon' / 'Elevated Pesticide Load' style label."""
+    if metric.degraded_below is not None and value < metric.degraded_below:
+        return f"Low {metric.display_name}"
+    return f"Elevated {metric.display_name}"
+
+
+def compute_site_health(
+    slots: dict[str, Any],
+    metrics: dict[str, Metric],
+    deficient: list[str],
+    top_candidate: ScoredIntervention | None,
+) -> dict[str, Any]:
+    """Roll the deterministic diagnosis up into one executive-summary object.
+
+    Deliberately simple and auditable: 100 minus a capped penalty per
+    deficient metric, weighted by how far past its threshold the value sits.
+    This is a communication aid, not a new reasoning layer — it reads the
+    same thresholds `deficient_metrics()` already used.
+    """
+    penalty = 0.0
+    risks: list[tuple[str, float]] = []
+    for key in deficient:
+        metric = metrics.get(key)
+        value = slot_value(slots, key)
+        if metric is None or value is None:
+            continue
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError):
+            continue
+        severity = _severity(numeric, metric)
+        penalty += 12.0 + 10.0 * severity
+        risks.append((_risk_phrase(metric, numeric), severity))
+
+    penalty = min(75.0, penalty)
+    score = round(max(10.0, 100.0 - penalty))
+    risks.sort(key=lambda r: -r[1])
+
+    priority = None
+    if top_candidate is not None:
+        priority = {
+            "key": top_candidate.intervention.key,
+            "name": top_candidate.intervention.name,
+            "confidence": top_candidate.confidence,
+            "impacted_families": sorted(
+                {metrics[e.metric_key].family for e in top_candidate.effects if e.metric_key in metrics}
+            ),
+        }
+
+    return {
+        "score": score,
+        "major_risks": [label for label, _ in risks[:3]],
+        "priority_recommendation": priority,
+    }

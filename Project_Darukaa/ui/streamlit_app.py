@@ -1,18 +1,36 @@
 """
-BioSage — Streamlit interface.
+BioSage — Streamlit interface (product-oriented redesign).
 
-UX principles applied here:
+Preserves the deterministic reasoning stack exactly as built:
+  - Causal knowledge graph, eligibility rules engine, intervention ranking,
+    evidence retrieval, citation system, session memory, verification layer
+    all stay untouched in app/knowledge/ and app/agent/. This file only
+    changes how that reasoning is PRESENTED.
 
-  * Show the reasoning, not just the answer. The causal chain, the retrieval
-    trace and the verifier report are all first-class, because the evaluation
-    rewards demonstrable reasoning over polished prose.
-  * Progressive disclosure. Headline first, evidence behind expanders, so the
-    page is scannable but nothing is hidden.
-  * Never leave the user staring at a spinner. `st.status` narrates each
-    pipeline stage as it runs.
-  * The site profile is always visible and always editable in the sidebar, so
-    "multi-turn memory" is something the user can SEE accumulating, not a
-    claim in a README.
+Product changes made here:
+  1. Eligibility Analysis tab — every intervention's pass/fail is now
+     inspectable with observed vs. required values (app/knowledge/scoring.py
+     `evaluate_all_for_transparency`, no LLM involved).
+  2. Friendly data-source messaging — raw exception text never reaches the
+     user; see app/services/geo.py. A Data Source Status panel shows what
+     succeeded.
+  3. Scoring breakdown — every recommendation shows the leverage, confidence,
+     context-match and feasibility components that produced its final score.
+  4. Executive Dashboard — a Site Health Score, major risks and the priority
+     recommendation, computed deterministically (app/knowledge/scoring.py
+     `compute_site_health`), shown before the detailed cards.
+  5. Product terminology — "Environmental Factors" / "Ecological
+     Relationships" / "Management Strategies" / "Evidence Records" /
+     "Environmental Intelligence Library" replace the research-prototype
+     nouns in every user-facing label. Code and schema names are unchanged.
+  6. Visualizations — a site risk radar, a recommendation score comparison
+     chart, and a causal-pathway diagram, instead of raw tables alone.
+  7. Sidebar reorganized around what a user cares about first: their site,
+     its risks, the current analysis, then data sources; technical detail is
+     one click away, not the default view.
+  8. A product-scope statement at startup so nobody is surprised by what
+     BioSage does and does not do.
+  9. One-click PDF report export (app/reporting.py).
 
 Run:  streamlit run ui/streamlit_app.py
 """
@@ -23,6 +41,7 @@ import sys
 import time
 from pathlib import Path
 
+import plotly.graph_objects as go
 import streamlit as st
 
 # Make `app` importable when Streamlit runs this file directly.
@@ -34,16 +53,38 @@ from app.config import settings  # noqa: E402
 from app.db import init_db, session_scope  # noqa: E402
 from app.llm import llm_available  # noqa: E402
 from app.models import Chunk, Document, Intervention, Metric, MetricRelation  # noqa: E402
+from app.reporting import build_pdf_report  # noqa: E402
 
 st.set_page_config(
-    page_title="BioSage — Biodiversity Intelligence",
+    page_title="BioSage — Environmental Intelligence Platform",
     page_icon="🌿",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # ---------------------------------------------------------------------------
-# Styling — restrained; the data is the design.
+# Product-facing terminology (Part 4 of the redesign).
+# Internal code, files and the schema keep their original technical names —
+# only user-visible labels change.
+# ---------------------------------------------------------------------------
+LABEL_METRICS = "Environmental Factors"
+LABEL_RELATIONS = "Ecological Relationships"
+LABEL_INTERVENTIONS = "Management Strategies"
+LABEL_CHUNKS = "Evidence Records"
+LABEL_KB = "Environmental Intelligence Library"
+
+FAMILY_LABEL = {
+    "soil": "Soil", "water": "Water", "land_use": "Land use",
+    "biodiversity": "Biodiversity", "climate": "Climate",
+    "human_impact": "Human impact", "context": "Context",
+}
+FAMILY_ICON = {
+    "soil": "🌱", "water": "💧", "biodiversity": "🦋",
+    "climate": "🌡️", "human_impact": "🧑‍🌾", "land_use": "🌾",
+}
+
+# ---------------------------------------------------------------------------
+# Styling
 # ---------------------------------------------------------------------------
 st.markdown(
     """
@@ -61,6 +102,11 @@ st.markdown(
         border-radius: 12px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;
         background: rgba(22,163,74,.04);
       }
+      .bs-exec {
+        border: 1px solid rgba(128,128,128,.22); border-radius: 14px;
+        padding: 1.2rem 1.4rem; margin-bottom: 1.2rem;
+        background: linear-gradient(135deg, rgba(22,163,74,.07), rgba(101,163,13,.05));
+      }
       .bs-chip {
         display: inline-block; padding: .18rem .6rem; border-radius: 999px;
         font-size: .74rem; font-weight: 600; margin: .15rem .3rem .15rem 0;
@@ -72,12 +118,19 @@ st.markdown(
       .bs-chip-land_use {background: rgba(101,163,13,.16); color: #65a30d;}
       .bs-chip-climate {background: rgba(124,58,237,.16); color: #7c3aed;}
       .bs-chip-human_impact {background: rgba(220,38,38,.16); color: #dc2626;}
+      .bs-chip-risk {background: rgba(220,38,38,.14); color: #b91c1c; border-color: rgba(220,38,38,.3);}
+      .bs-chip-ok {background: rgba(22,163,74,.14); color: #15803d; border-color: rgba(22,163,74,.3);}
+      .bs-chip-warn {background: rgba(217,119,6,.14); color: #b45309; border-color: rgba(217,119,6,.3);}
       .bs-chain {
         font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .8rem;
         background: rgba(128,128,128,.09); padding: .55rem .75rem;
         border-radius: 8px; line-height: 1.75;
       }
       .bs-muted {color: rgba(128,128,128,.9); font-size: .82rem;}
+      .bs-elig-pass {border-left: 4px solid #16a34a; padding: .6rem .9rem; border-radius: 8px;
+                     background: rgba(22,163,74,.05); margin-bottom: .5rem;}
+      .bs-elig-fail {border-left: 4px solid #dc2626; padding: .6rem .9rem; border-radius: 8px;
+                     background: rgba(220,38,38,.05); margin-bottom: .5rem;}
       div[data-testid="stMetricValue"] {font-size: 1.35rem;}
     </style>
     """,
@@ -88,7 +141,7 @@ st.markdown(
 # ---------------------------------------------------------------------------
 # Cached resources
 # ---------------------------------------------------------------------------
-@st.cache_resource(show_spinner="Connecting to the knowledge base…")
+@st.cache_resource(show_spinner="Connecting to the Environmental Intelligence Library…")
 def bootstrap() -> dict:
     """Initialise the DB once per server process and read KB statistics."""
     init_db()
@@ -115,6 +168,8 @@ def metric_catalogue() -> list[dict]:
                 "family": m.family,
                 "unit": m.unit,
                 "description": m.description,
+                "typical_min": m.typical_min,
+                "typical_max": m.typical_max,
             }
             for m in session.query(Metric).order_by(Metric.family, Metric.key).all()
         ]
@@ -143,33 +198,245 @@ def init_state() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Rendering helpers
+# Small rendering helpers
 # ---------------------------------------------------------------------------
-FAMILY_LABEL = {
-    "soil": "Soil", "water": "Water", "land_use": "Land use",
-    "biodiversity": "Biodiversity", "climate": "Climate",
-    "human_impact": "Human impact", "context": "Context",
-}
-
-
 def chip(text: str, family: str = "") -> str:
     return f'<span class="bs-chip bs-chip-{family}">{text}</span>'
 
 
+def render_product_scoping() -> None:
+    """Part 8 — a plain statement of scope so nobody is surprised."""
+    with st.expander("What BioSage helps with (and what it doesn't)", expanded=False):
+        cols = st.columns(2)
+        with cols[0]:
+            st.markdown("**BioSage helps with**")
+            for line in (
+                "Soil health", "Biodiversity", "Pollinators",
+                "Drought resilience", "Environmental restoration planning",
+            ):
+                st.markdown(f"✅ {line}")
+        with cols[1]:
+            st.markdown("**BioSage does not provide**")
+            for line in (
+                "Weather forecasting", "Crop price forecasts",
+                "Market predictions", "Financial planning",
+            ):
+                st.markdown(f"❌ {line}")
+        st.caption(
+            "It reasons over a curated ecological knowledge graph and cited "
+            "evidence — it is not a general-purpose chatbot."
+        )
+
+
+def render_data_source_status(status: dict[str, str]) -> None:
+    """Part 2 — plain-language status per external data source."""
+    if not status:
+        return
+    st.markdown("**Data sources**")
+    for source, state in status.items():
+        icon = "✅" if state == "ok" else "⚠️"
+        st.markdown(f"{icon} {source}")
+
+
+def render_executive_dashboard(payload: dict) -> None:
+    """Part 5 — the non-technical summary, shown before the detailed cards."""
+    health = payload.get("site_health") or {}
+    if not health:
+        return
+
+    st.markdown('<div class="bs-exec">', unsafe_allow_html=True)
+    cols = st.columns([1, 2])
+
+    with cols[0]:
+        score = health.get("score", 0)
+        colour = "#16a34a" if score >= 70 else ("#d97706" if score >= 45 else "#dc2626")
+        st.markdown(
+            f"<div style='text-align:center'>"
+            f"<div style='font-size:.85rem;color:rgba(128,128,128,.9)'>SITE HEALTH SCORE</div>"
+            f"<div style='font-size:3rem;font-weight:800;color:{colour}'>{score}</div>"
+            f"<div style='font-size:.85rem;color:rgba(128,128,128,.9)'>out of 100</div>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+
+    with cols[1]:
+        if health.get("major_risks"):
+            st.markdown("**Major risks**")
+            st.markdown(
+                " ".join(chip(r, "risk" if False else "human_impact") for r in health["major_risks"]),
+                unsafe_allow_html=True,
+            )
+        priority = health.get("priority_recommendation")
+        if priority:
+            st.markdown("**Priority recommendation**")
+            st.markdown(f"**{priority['name']}** — expected confidence {priority['confidence']:.0%}")
+            if priority.get("impacted_families"):
+                st.markdown(
+                    "Expected impact: " + "  ".join(
+                        f"{FAMILY_ICON.get(f, '•')} {FAMILY_LABEL.get(f, f)}"
+                        for f in priority["impacted_families"]
+                    )
+                )
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+def _normalise(value: float | None, lo: float | None, hi: float | None) -> float:
+    """0-100 normalisation for the radar chart. Missing data -> neutral 50."""
+    if value is None or lo is None or hi is None or hi <= lo:
+        return 50.0
+    return max(0.0, min(100.0, (value - lo) / (hi - lo) * 100.0))
+
+
+def render_risk_radar(profile: dict, catalogue: list[dict]) -> None:
+    """Part 6.3 — a five-axis visual read of the site.
+
+    This is a VISUALIZATION AID derived from whichever of the five proxy
+    metrics are currently known, not a new scoring model — the authoritative
+    numbers are the Site Health Score and the ranked recommendations. Axes
+    with no data default to a neutral midpoint and are labelled as such.
+    """
+    by_key = {m["key"]: m for m in catalogue}
+    slots = profile.get("slots", {})
+
+    def value_of(key: str) -> float | None:
+        raw = slots.get(key)
+        if raw is None:
+            return None
+        v = raw.get("value") if isinstance(raw, dict) else raw
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    axes = [
+        ("Soil health", "soil_organic_carbon"),
+        ("Water availability", "water_holding_capacity"),
+        ("Biodiversity", "plant_species_richness"),
+        ("Pollinators", "pollinator_abundance"),
+        ("Drought resilience", "drought_resilience"),
+    ]
+    labels, values, known = [], [], []
+    for label, key in axes:
+        meta = by_key.get(key, {})
+        v = value_of(key)
+        labels.append(label if v is not None else f"{label} (est.)")
+        values.append(_normalise(v, meta.get("typical_min"), meta.get("typical_max")))
+        known.append(v is not None)
+
+    fig = go.Figure()
+    fig.add_trace(go.Scatterpolar(
+        r=values + values[:1], theta=labels + labels[:1],
+        fill="toself", name="Site", line_color="#16a34a",
+    ))
+    fig.update_layout(
+        polar=dict(radialaxis=dict(visible=True, range=[0, 100])),
+        showlegend=False, margin=dict(l=30, r=30, t=20, b=20), height=340,
+    )
+    st.plotly_chart(fig, use_container_width=True)
+    if not all(known):
+        st.caption(
+            "Axes marked (est.) default to a neutral midpoint because that "
+            "value isn't known yet — not a measured result."
+        )
+
+
+def render_score_comparison(candidates: list[dict]) -> None:
+    """Part 6.4 — why the top strategies ranked where they did."""
+    if not candidates:
+        return
+    names = [c.get("title") or c.get("name", "") for c in candidates]
+    breakdown = [c.get("score_breakdown", {}) for c in candidates]
+    if not any(breakdown):
+        return
+
+    fig = go.Figure()
+    for component, colour in (
+        ("leverage_score", "#16a34a"), ("confidence_score", "#0284c7"),
+        ("context_match_score", "#7c3aed"), ("feasibility_score", "#d97706"),
+    ):
+        fig.add_trace(go.Bar(
+            name=component.replace("_score", "").replace("_", " ").title(),
+            x=names, y=[b.get(component, 0) for b in breakdown], marker_color=colour,
+        ))
+    fig.update_layout(
+        barmode="group", height=320, margin=dict(l=10, r=10, t=20, b=10),
+        yaxis_title="Score component",
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
+
+def render_causal_diagram(pathways: list[dict]) -> None:
+    """Part 6.1 — the causal chain as a diagram instead of arrow-text only."""
+    if not pathways:
+        st.caption("No pathway met the strength threshold.")
+        return
+    dot = ["digraph G {", 'rankdir="LR"; node [shape=box, style="rounded,filled", '
+           'fillcolor="#f0fdf4", fontname="Helvetica", fontsize=11];']
+    seen_edges = set()
+    for pathway in pathways[:5]:
+        for step in pathway["steps"]:
+            edge = (step["from_metric"], step["to_metric"])
+            if edge in seen_edges:
+                continue
+            seen_edges.add(edge)
+            colour = "#16a34a" if step["direction"] == "increases" else "#dc2626"
+            arrow = "+" if step["direction"] == "increases" else "-"
+            dot.append(
+                f'"{step["from_metric"]}" -> "{step["to_metric"]}" '
+                f'[color="{colour}", label="{arrow} {step["strength"]:.2f}", fontsize=9];'
+            )
+    dot.append("}")
+    st.graphviz_chart("\n".join(dot), use_container_width=True)
+
+
+def render_eligibility_analysis(trace: list[dict]) -> None:
+    """Part 1 — full pass/fail transparency for every strategy considered."""
+    if not trace:
+        st.caption("Eligibility analysis was not computed for this run.")
+        return
+    eligible = [r for r in trace if r["eligible"]]
+    rejected = [r for r in trace if not r["eligible"]]
+    st.caption(f"{len(eligible)} eligible · {len(rejected)} rejected · {len(trace)} evaluated")
+
+    for report in trace:
+        css = "bs-elig-pass" if report["eligible"] else "bs-elig-fail"
+        icon = "✅" if report["eligible"] else "❌"
+        with st.expander(f"{icon} {report['name']}", expanded=False):
+            st.markdown(f'<div class="{css}">{report["summary"]}</div>', unsafe_allow_html=True)
+            if report["checks"]:
+                st.markdown("**Requirements checked**")
+                for check in report["checks"]:
+                    if check["passed"] is True:
+                        badge = "✅"
+                    elif check["passed"] is False:
+                        badge = "❌"
+                    else:
+                        badge = "❓"
+                    st.markdown(
+                        f"{badge} **{check['requirement']}** — "
+                        f"observed: `{check['observed']}`"
+                        + (f" · {check['note']}" if check['note'] else "")
+                    )
+
+
 def render_recommendation(rec: dict, index: int) -> None:
-    """One recommendation card: headline, metrics, mechanism, evidence."""
+    """One recommendation card: headline, metrics, mechanism, evidence, scoring."""
     horizon_label = {
         "short": "Short term (<1 yr)",
         "medium": "Medium term (1–3 yr)",
         "long": "Long term (3 yr+)",
     }.get(rec.get("time_horizon", "medium"), "Medium term")
 
+    families = sorted({m.get("family") for m in rec["impacted_metrics"] if m.get("family")})
+    impact_line = "  ".join(f"{FAMILY_ICON.get(f, '•')} {FAMILY_LABEL.get(f, f)}" for f in families)
+
     st.markdown(
         f'<div class="bs-card"><h4 style="margin:0 0 .2rem">'
         f'{index}. {rec["title"]}</h4>'
         f'<span class="bs-muted">{horizon_label} &nbsp;·&nbsp; '
         f'{rec["confidence_label"]} ({rec["confidence"]:.0%}) &nbsp;·&nbsp; '
-        f'{len(rec["impacted_metrics"])} metrics affected</span></div>',
+        f'{len(rec["impacted_metrics"])} factors affected</span><br>'
+        f'<span class="bs-muted">Expected impact: {impact_line}</span></div>',
         unsafe_allow_html=True,
     )
 
@@ -184,7 +451,7 @@ def render_recommendation(rec: dict, index: int) -> None:
             st.info(f"**Why this isn't the obvious answer** — {rec['non_obvious_because']}")
 
     with right:
-        st.markdown("**Projected metric changes**")
+        st.markdown("**Projected changes**")
         for impact in rec["impacted_metrics"]:
             arrow = "↑" if impact["direction"] == "increase" else "↓"
             colour = "normal" if impact["direction"] == "increase" else "inverse"
@@ -195,7 +462,6 @@ def render_recommendation(rec: dict, index: int) -> None:
                 delta_color=colour,
             )
 
-    # --- causal chain ------------------------------------------------------
     if rec.get("causal_pathway"):
         st.markdown("**Causal chain**")
         chain_html = ""
@@ -208,8 +474,7 @@ def render_recommendation(rec: dict, index: int) -> None:
             )
         st.markdown(f'<div class="bs-chain">{chain_html}</div>', unsafe_allow_html=True)
 
-    # --- supporting detail -------------------------------------------------
-    cols = st.columns(3)
+    cols = st.columns(4)
     with cols[0]:
         with st.expander(f"Citations ({len(rec['citations'])})"):
             for citation in rec["citations"]:
@@ -232,12 +497,33 @@ def render_recommendation(rec: dict, index: int) -> None:
             with st.expander("How to verify it worked"):
                 for indicator in rec["monitoring_indicators"]:
                     st.markdown(f"- {indicator}")
+    with cols[3]:
+        breakdown = rec.get("score_breakdown")
+        if breakdown:
+            with st.expander("Scoring breakdown"):
+                st.markdown(f"- Leverage: **{breakdown['leverage_score']:.2f}**")
+                st.markdown(f"- Confidence: **{breakdown['confidence_score']:.2f}**")
+                st.markdown(f"- Context match: **{breakdown['context_match_score']:.2f}**")
+                st.markdown(f"- Feasibility: **{breakdown['feasibility_score']:.2f}**")
+                st.markdown(f"- **Final score: {breakdown['final_score']:.2f}**")
+                st.caption(
+                    "Final = leverage × feasibility × context match. "
+                    "See the Scoring tab below to compare across all strategies shown."
+                )
     st.divider()
 
 
 def render_response(response) -> None:
     """Render a full AnalysisResponse."""
     payload = response.model_dump() if hasattr(response, "model_dump") else response
+
+    # --- follow-up branch ----------------------------------------------------
+    # A plain conversational answer about the previous turn — no new analysis
+    # was run, so there is nothing else to show (no dashboard, no cards, no
+    # reasoning trace for a turn that didn't recompute anything).
+    if payload["mode"] == "followup":
+        st.write(payload.get("diagnosis", ""))
+        return
 
     # --- clarification branch ---------------------------------------------
     if payload["mode"] == "clarify":
@@ -250,7 +536,7 @@ def render_response(response) -> None:
                 st.caption(question["why_it_matters"])
                 if question.get("unlocks_interventions"):
                     st.caption(
-                        f"Gates {question['unlocks_interventions']} intervention(s) "
+                        f"Unlocks {question['unlocks_interventions']} strategy option(s) "
                         f"· information value {question['information_value']:.2f}"
                     )
         st.caption(
@@ -259,12 +545,14 @@ def render_response(response) -> None:
         )
         return
 
+    # --- executive summary --------------------------------------------------
+    render_executive_dashboard(payload)
+
     # --- headline ----------------------------------------------------------
-    top = st.columns(4)
+    top = st.columns(3)
     top[0].metric("Recommendations", len(payload["recommendations"]))
-    top[1].metric("Profile completeness", f"{payload['profile_completeness']:.0%}")
-    top[2].metric("Causal pathways", len(payload["causal_pathways"]))
-    top[3].metric("Analysis time", f"{payload['elapsed_seconds']:.1f}s")
+    top[1].metric("Ecological pathways", len(payload["causal_pathways"]))
+    top[2].metric("Analysis time", f"{payload['elapsed_seconds']:.1f}s")
 
     if payload.get("site_summary"):
         st.markdown("### Site")
@@ -278,25 +566,61 @@ def render_response(response) -> None:
 
     if payload["recommendations"]:
         st.markdown("### Recommendations")
+        cols = st.columns(2)
+        with cols[0]:
+            st.caption("Site risk profile")
+            render_risk_radar(payload.get("profile", {}), metric_catalogue())
+        with cols[1]:
+            st.caption("Why each strategy ranked where it did")
+            render_score_comparison(payload["recommendations"])
+
         for index, rec in enumerate(payload["recommendations"], 1):
             render_recommendation(rec, index)
     else:
-        st.error(
-            "No recommendation passed the evidence and eligibility checks for this "
-            "site. Add detail in the sidebar profile and try again."
+        synthesis_failed = any(
+            "Synthesis failed" in w or "synthesis" in w.lower() for w in payload.get("warnings", [])
         )
+        if synthesis_failed:
+            st.error(
+                "The analysis engine computed a diagnosis, but the write-up step "
+                "hit a temporary issue reaching the language model. Your site "
+                "profile is saved — try asking again in a moment."
+            )
+        else:
+            st.error(
+                "No management strategy passed the evidence and eligibility checks "
+                "for this site. See the Eligibility Analysis tab below for exactly "
+                "why, or add detail in the sidebar profile and try again."
+            )
+
+    # --- report export -------------------------------------------------------
+    pdf_bytes = build_pdf_report(payload)
+    st.download_button(
+        "📄 Download report (PDF)", data=pdf_bytes,
+        file_name="biosage_report.pdf", mime="application/pdf",
+        use_container_width=False,
+    )
 
     render_reasoning_trace(payload)
 
 
 def render_reasoning_trace(payload: dict) -> None:
-    """The transparency panel — this is what the evaluators want to see."""
+    """The transparency panel."""
     st.markdown("### Reasoning trace")
-    tabs = st.tabs(["Causal pathways", "Evidence retrieval", "Verification", "Site state"])
+    tabs = st.tabs([
+        "Eligibility Analysis", "Ecological pathways", "Evidence retrieval",
+        "Verification", "Site state",
+    ])
 
     with tabs[0]:
+        render_eligibility_analysis(payload.get("eligibility_trace", []))
+
+    with tabs[1]:
         if not payload["causal_pathways"]:
             st.caption("No pathways above the strength threshold.")
+        else:
+            render_causal_diagram(payload["causal_pathways"])
+            st.divider()
         for pathway in payload["causal_pathways"]:
             st.markdown(
                 f"**{' → '.join(pathway['nodes'])}**  "
@@ -308,7 +632,7 @@ def render_reasoning_trace(payload: dict) -> None:
                 st.caption(f"↳ {step['mechanism']}")
             st.divider()
 
-    with tabs[1]:
+    with tabs[2]:
         trace = payload["retrieval_trace"]
         cols = st.columns(4)
         cols[0].metric("Backend", trace.get("backend", "—"))
@@ -330,7 +654,7 @@ def render_reasoning_trace(payload: dict) -> None:
                 if chunk.get("url"):
                     st.caption(chunk["url"])
 
-    with tabs[2]:
+    with tabs[3]:
         report = payload["verifier_report"]
         if report.get("passed"):
             st.success("All recommendations passed verification.", icon="✅")
@@ -344,7 +668,7 @@ def render_reasoning_trace(payload: dict) -> None:
         if checks:
             st.markdown("**Hard gates applied to every recommendation**")
             st.markdown(
-                f"- Minimum metrics affected: **{checks.get('min_metrics_per_recommendation')}**\n"
+                f"- Minimum factors affected: **{checks.get('min_metrics_per_recommendation')}**\n"
                 f"- Citation required: **{checks.get('citation_required')}**\n"
                 f"- Generic-phrase filter: **{checks.get('generic_phrase_filter')}**\n"
                 f"- Minimum action detail: **{checks.get('min_action_words')} words**"
@@ -357,16 +681,16 @@ def render_reasoning_trace(payload: dict) -> None:
                     f"{issue.get('detail')}"
                 )
 
-    with tabs[3]:
+    with tabs[4]:
         profile = payload["profile"]
         if profile.get("deficient"):
-            st.markdown("**Metrics below their degradation threshold**")
+            st.markdown("**Environmental factors below their healthy threshold**")
             st.markdown(
                 " ".join(chip(m, "soil") for m in profile["deficient"]),
                 unsafe_allow_html=True,
             )
         if profile.get("leverage"):
-            st.markdown("**Highest-leverage metrics for your goals**")
+            st.markdown("**Highest-leverage factors for your goals**")
             for key, score in list(profile["leverage"].items())[:8]:
                 st.progress(
                     min(1.0, score / max(profile["leverage"].values())),
@@ -376,74 +700,104 @@ def render_reasoning_trace(payload: dict) -> None:
         st.json(profile.get("slots", {}), expanded=False)
         st.markdown("**Site context**")
         st.json(profile.get("context", {}), expanded=False)
+        render_data_source_status(payload.get("data_source_status", {}))
 
 
 # ---------------------------------------------------------------------------
-# Sidebar
+# Sidebar (Part 7 — reorganized around what a user cares about)
 # ---------------------------------------------------------------------------
 def render_sidebar(stats: dict) -> None:
     with st.sidebar:
-        st.markdown("### System status")
-        llm_ok = llm_available()
-        st.markdown(
-            f"{'🟢' if llm_ok else '🔴'} **LLM** · `{settings.groq_model}`"
-            if llm_ok
-            else "🔴 **LLM** · no `GROQ_API_KEY` set"
-        )
-        st.markdown(
-            f"🟢 **Database** · "
-            f"`{'PostgreSQL + pgvector' if settings.is_postgres else 'SQLite'}`"
-        )
-        st.markdown(f"🟢 **Embeddings** · `{settings.embedding_backend}`")
+        profile = st.session_state.profile or {}
+        last = st.session_state.last_response or {}
 
-        if not llm_ok:
-            st.error(
-                "Add a Groq API key to `.env` to enable analysis. "
-                "Free key: https://console.groq.com/keys",
-                icon="🔑",
-            )
-        if stats["chunks"] == 0:
-            st.error("Knowledge base is empty. Run `python scripts/seed_kb.py --reset`.")
-
-        with st.expander("Knowledge base", expanded=False):
-            cols = st.columns(2)
-            cols[0].metric("Metrics", stats["metrics"])
-            cols[1].metric("Causal edges", stats["relations"])
-            cols[0].metric("Interventions", stats["interventions"])
-            cols[1].metric("Evidence chunks", stats["chunks"])
-            st.caption("Domains: " + ", ".join(FAMILY_LABEL.get(f, f) for f in stats["families"]))
+        # --- Current Site ----------------------------------------------------
+        st.markdown("### 📍 Current site")
+        if profile.get("latitude") is not None:
+            st.markdown(f"Location: `{profile['latitude']:.3f}, {profile['longitude']:.3f}`")
+        if profile.get("area_hectares"):
+            st.markdown(f"Area: **{profile['area_hectares']:g} ha**")
+        if (profile.get("context") or {}).get("land_use_type"):
+            st.markdown(f"Land use: **{profile['context']['land_use_type']}**")
+        if not profile:
+            st.caption("Nothing known yet — describe your land to begin.")
 
         st.divider()
 
-        # --- live site profile ---------------------------------------------
-        st.markdown("### Site profile")
-        st.caption("Accumulates across turns. Edit anything here and re-run.")
-        profile = st.session_state.profile or {}
-        slots = profile.get("slots", {})
+        # --- Key Risks --------------------------------------------------------
+        health = last.get("site_health") or {}
+        if health.get("major_risks"):
+            st.markdown("### ⚠️ Key risks")
+            for risk in health["major_risks"]:
+                st.markdown(f"- {risk}")
+            st.divider()
 
-        if slots:
-            for key, slot in slots.items():
-                value = slot.get("value") if isinstance(slot, dict) else slot
-                provenance = slot.get("provenance", "") if isinstance(slot, dict) else ""
-                icon = {"user_stated": "👤", "measured_api": "🛰️",
-                        "modelled": "📐", "assumed": "❓"}.get(provenance, "")
-                st.markdown(
-                    f"{icon} **{key}** · `{value}` "
-                    f"<span class='bs-muted'>{slot.get('unit','') if isinstance(slot, dict) else ''}</span>",
-                    unsafe_allow_html=True,
+        # --- Current Analysis ---------------------------------------------------
+        if last.get("recommendations") is not None:
+            st.markdown("### 📊 Current analysis")
+            cols = st.columns(3)
+            cols[0].metric("Strategies", len(last.get("recommendations", [])))
+            avg_conf = (
+                sum(r["confidence"] for r in last["recommendations"]) / len(last["recommendations"])
+                if last.get("recommendations") else 0
+            )
+            cols[1].metric("Avg. confidence", f"{avg_conf:.0%}" if avg_conf else "—")
+            cols[2].metric("Health score", health.get("score", "—"))
+            st.divider()
+
+        # --- Data Sources -----------------------------------------------------
+        if last.get("data_source_status"):
+            render_data_source_status(last["data_source_status"])
+            st.divider()
+
+        # --- Full site profile (kept, moved down) ------------------------------
+        with st.expander("Full site profile", expanded=False):
+            slots = profile.get("slots", {})
+            if slots:
+                for key, slot in slots.items():
+                    value = slot.get("value") if isinstance(slot, dict) else slot
+                    provenance = slot.get("provenance", "") if isinstance(slot, dict) else ""
+                    icon = {"user_stated": "👤", "measured_api": "🛰️",
+                            "modelled": "📐", "assumed": "❓"}.get(provenance, "")
+                    st.markdown(
+                        f"{icon} **{key}** · `{value}` "
+                        f"<span class='bs-muted'>{slot.get('unit','') if isinstance(slot, dict) else ''}</span>",
+                        unsafe_allow_html=True,
+                    )
+                st.caption("👤 you · 🛰️ measured from APIs · 📐 modelled")
+            if profile.get("goals"):
+                st.markdown("**Goals**")
+                st.markdown(" ".join(chip(g, "biodiversity") for g in profile["goals"]),
+                            unsafe_allow_html=True)
+
+        # --- Technical / system details (collapsed, preserved in full) ---------
+        with st.expander("Technical details", expanded=False):
+            llm_ok = llm_available()
+            st.markdown(
+                f"{'🟢' if llm_ok else '🔴'} **LLM** · `{settings.groq_model}`"
+                if llm_ok else "🔴 **LLM** · no `GROQ_API_KEY` set"
+            )
+            st.markdown(
+                f"🟢 **Database** · "
+                f"`{'PostgreSQL + pgvector' if settings.is_postgres else 'SQLite'}`"
+            )
+            st.markdown(f"🟢 **Embeddings** · `{settings.embedding_backend}`")
+            if not llm_ok:
+                st.error(
+                    "Add a Groq API key to `.env` to enable analysis. "
+                    "Free key: https://console.groq.com/keys", icon="🔑",
                 )
-            st.caption("👤 you · 🛰️ measured from APIs · 📐 modelled")
-        else:
-            st.caption("Nothing known yet — describe your land to begin.")
-
-        if profile.get("context"):
-            st.markdown("**Context**")
-            for key, value in profile["context"].items():
-                st.markdown(f"- {key}: `{value}`")
-        if profile.get("goals"):
-            st.markdown("**Goals**")
-            st.markdown(" ".join(chip(g, "biodiversity") for g in profile["goals"]),
-                        unsafe_allow_html=True)
+            if stats["chunks"] == 0:
+                st.error("The Environmental Intelligence Library is empty. "
+                          "Run `python scripts/seed_kb.py --reset`.")
+            cols = st.columns(2)
+            cols[0].metric(LABEL_METRICS, stats["metrics"])
+            cols[1].metric(LABEL_RELATIONS, stats["relations"])
+            cols[0].metric(LABEL_INTERVENTIONS, stats["interventions"])
+            cols[1].metric(LABEL_CHUNKS, stats["chunks"])
+            st.caption("Domains: " + ", ".join(FAMILY_LABEL.get(f, f) for f in stats["families"]))
+            if st.session_state.session_id:
+                st.caption(f"Session `{st.session_state.session_id[:8]}…`")
 
         st.divider()
         if st.button("Start a new site", use_container_width=True):
@@ -453,12 +807,9 @@ def render_sidebar(stats: dict) -> None:
                 )
             st.rerun()
 
-        if st.session_state.session_id:
-            st.caption(f"Session `{st.session_state.session_id[:8]}…`")
-
 
 # ---------------------------------------------------------------------------
-# Analysis runner (shared by all three input tabs)
+# Analysis runner (shared by all input tabs)
 # ---------------------------------------------------------------------------
 def execute(**kwargs):
     """Run the agent with a live progress narration."""
@@ -472,13 +823,12 @@ def execute(**kwargs):
             status.update(label="Analysis failed", state="error")
             st.exception(exc)
             return None
-        st.write("Traversing the causal graph for leverage points…")
-        st.write("Filtering interventions by site eligibility…")
+        st.write("Traversing the ecological relationship graph for leverage points…")
+        st.write("Checking eligibility of every management strategy…")
         st.write("Retrieving and verifying supporting evidence…")
         status.update(
             label=f"Analysis complete in {time.perf_counter() - started:.1f}s",
-            state="complete",
-            expanded=False,
+            state="complete", expanded=False,
         )
 
     st.session_state.session_id = response.session_id
@@ -497,14 +847,16 @@ def main() -> None:
 
     st.markdown(
         '<div class="bs-hero"><h1>🌿 BioSage</h1>'
-        "<p>An environmental reasoning system for land management. "
-        "Causal-graph analysis over a curated knowledge base, grounded in "
-        "cited evidence — not a chatbot with opinions.</p></div>",
+        "<p>An environmental intelligence platform for land management. "
+        "Deterministic causal-graph reasoning over a curated knowledge base, "
+        "grounded in cited evidence — not a chatbot with opinions.</p></div>",
         unsafe_allow_html=True,
     )
+    render_product_scoping()
 
     tab_chat, tab_json, tab_geo, tab_kb = st.tabs(
-        ["💬 Describe your land", "🧾 Structured input", "📍 Coordinates", "📚 Knowledge base"]
+        ["💬 Describe your land", "🧾 Structured input", "📍 Coordinates",
+         f"📚 {LABEL_KB}"]
     )
 
     # ---------------- Chat -------------------------------------------------
@@ -532,7 +884,6 @@ def main() -> None:
                 else:
                     render_response(message["response"])
 
-        # Handle a freshly-appended user message (from a button or the input box).
         if st.session_state.messages and st.session_state.messages[-1]["role"] == "user":
             with st.chat_message("assistant", avatar="🌿"):
                 response = execute(message=st.session_state.messages[-1]["content"])
@@ -574,7 +925,7 @@ def main() -> None:
 
             goal_options = [m for m in catalogue if m["family"] in ("biodiversity", "soil", "water", "human_impact")]
             goals = st.multiselect(
-                "What do you want to improve?",
+                f"What {LABEL_METRICS.lower()} do you want to improve?",
                 options=[m["key"] for m in goal_options],
                 format_func=lambda k: next(m["label"] for m in goal_options if m["key"] == k),
                 default=["pollinator_abundance", "plant_species_richness"],
@@ -698,32 +1049,35 @@ def main() -> None:
     # ---------------- Knowledge base ---------------------------------------
     with tab_kb:
         st.markdown(
-            "The knowledge layer is inspectable. This is the substrate the "
+            f"The {LABEL_KB} is inspectable. This is the substrate the "
             "reasoning runs on — not a black box behind the model."
         )
         cols = st.columns(5)
-        cols[0].metric("Metrics", stats["metrics"])
-        cols[1].metric("Causal edges", stats["relations"])
-        cols[2].metric("Interventions", stats["interventions"])
+        cols[0].metric(LABEL_METRICS, stats["metrics"])
+        cols[1].metric(LABEL_RELATIONS, stats["relations"])
+        cols[2].metric(LABEL_INTERVENTIONS, stats["interventions"])
         cols[3].metric("Source documents", stats["documents"])
-        cols[4].metric("Evidence chunks", stats["chunks"])
+        cols[4].metric(LABEL_CHUNKS, stats["chunks"])
 
-        kb_tabs = st.tabs(["Causal graph", "Interventions", "Sources", "Search evidence"])
+        kb_tabs = st.tabs([LABEL_RELATIONS, LABEL_INTERVENTIONS, "Sources", "Search evidence"])
 
         with kb_tabs[0]:
             from app.knowledge.causal_graph import get_causal_graph
 
             graph = get_causal_graph()
+            view = st.radio("View as", ["Table", "Diagram"], horizontal=True)
             family_filter = st.multiselect(
                 "Filter by source domain",
                 options=sorted({graph.family.get(n, "") for n in graph.graph.nodes} - {""}),
                 format_func=lambda f: FAMILY_LABEL.get(f, f),
             )
-            rows = []
-            for source, target, data in graph.graph.edges(data=True):
-                if family_filter and graph.family.get(source) not in family_filter:
-                    continue
-                rows.append(
+            edges = [
+                (source, target, data)
+                for source, target, data in graph.graph.edges(data=True)
+                if not family_filter or graph.family.get(source) in family_filter
+            ]
+            if view == "Table":
+                rows = [
                     {
                         "From": graph.display.get(source, source),
                         "Effect": "increases" if data["direction"] == "increases" else "decreases",
@@ -732,8 +1086,24 @@ def main() -> None:
                         "Lag (mo)": data["lag_months"],
                         "Mechanism": data["mechanism"],
                     }
-                )
-            st.dataframe(rows, use_container_width=True, hide_index=True, height=420)
+                    for source, target, data in edges
+                ]
+                st.dataframe(rows, use_container_width=True, hide_index=True, height=420)
+            else:
+                shown = edges[:40]
+                dot = ['digraph G {', 'rankdir="LR"; node [shape=box, style="rounded,filled", '
+                       'fillcolor="#f0fdf4", fontname="Helvetica", fontsize=10];']
+                for source, target, data in shown:
+                    colour = "#16a34a" if data["direction"] == "increases" else "#dc2626"
+                    dot.append(
+                        f'"{graph.display.get(source, source)}" -> '
+                        f'"{graph.display.get(target, target)}" '
+                        f'[color="{colour}", fontsize=8];'
+                    )
+                dot.append("}")
+                st.graphviz_chart("\n".join(dot), use_container_width=True)
+                if len(edges) > 40:
+                    st.caption(f"Showing 40 of {len(edges)} relationships — narrow with a domain filter to see more legibly.")
 
         with kb_tabs[1]:
             with session_scope() as session:

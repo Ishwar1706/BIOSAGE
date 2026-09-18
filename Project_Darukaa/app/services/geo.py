@@ -20,11 +20,37 @@ Design notes:
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 import httpx
 
 from app.config import settings
+
+logger = logging.getLogger("biosage.geo")
+
+# Product-facing translations of what actually went wrong. The raw exception
+# (type name + message) is always logged internally via `logger.warning` —
+# only the friendly text is ever shown to the user. Add new source keys here
+# as new fetchers are added; unmapped sources fall back to a generic message.
+_FRIENDLY_UNAVAILABLE = {
+    "SoilGrids": "Soil data could not be retrieved right now. Analysis continued "
+                 "using any soil values you provided directly.",
+    "Open-Meteo climate": "Climate data could not be retrieved right now. "
+                          "Analysis continued using available information.",
+    "GBIF": "Species-observation data could not be retrieved right now. "
+            "Biodiversity estimates rely on the causal model instead.",
+    "Elevation": "Elevation data could not be retrieved. Recommendations may "
+                 "have slightly lower confidence for slope-dependent measures.",
+}
+
+
+def _friendly_message(source_name: str) -> str:
+    return _FRIENDLY_UNAVAILABLE.get(
+        source_name,
+        f"{source_name} data could not be retrieved right now. "
+        "Analysis continued using available information.",
+    )
 
 SOILGRIDS_URL = "https://rest.isric.org/soilgrids/v2.0/properties/query"
 OPEN_METEO_CLIMATE = "https://archive-api.open-meteo.com/v1/archive"
@@ -204,10 +230,18 @@ async def fetch_elevation(client: httpx.AsyncClient, lat: float, lon: float) -> 
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
-async def enrich_async(lat: float, lon: float, radius_km: float = 10.0) -> tuple[dict, list[str]]:
-    """Run all fetchers concurrently; return (slots, warnings)."""
+async def enrich_async(
+    lat: float, lon: float, radius_km: float = 10.0
+) -> tuple[dict, list[str], dict[str, str]]:
+    """Run all fetchers concurrently.
+
+    Returns (slots, friendly_warnings, source_status). `source_status` maps
+    each data source to "ok" or "unavailable" for the UI's Data Source Status
+    panel. Technical exception details are logged, never surfaced to the user.
+    """
     slots: dict[str, Any] = {}
     warnings: list[str] = []
+    source_status: dict[str, str] = {}
 
     async with httpx.AsyncClient(
         timeout=settings.geo_timeout_seconds,
@@ -223,17 +257,23 @@ async def enrich_async(lat: float, lon: float, radius_km: float = 10.0) -> tuple
 
     for name, result in zip(tasks.keys(), results):
         if isinstance(result, Exception):
-            warnings.append(f"{name} unavailable ({type(result).__name__}) — slot left empty")
+            # Technical detail stays in the logs for whoever operates this.
+            logger.warning("Geo source '%s' failed: %s: %s", name, type(result).__name__, result)
+            warnings.append(_friendly_message(name))
+            source_status[name] = "unavailable"
             continue
         slots.update(result)
+        source_status[name] = "ok"
 
-    return slots, warnings
+    return slots, warnings, source_status
 
 
-def enrich(lat: float, lon: float, radius_km: float = 10.0) -> tuple[dict, list[str]]:
+def enrich(
+    lat: float, lon: float, radius_km: float = 10.0
+) -> tuple[dict, list[str], dict[str, str]]:
     """Synchronous wrapper — safe to call from Streamlit and LangGraph nodes."""
     if not settings.enable_geo_enrichment:
-        return {}, ["Geo-enrichment disabled by configuration"]
+        return {}, [], {}
     try:
         return asyncio.run(enrich_async(lat, lon, radius_km))
     except RuntimeError:
@@ -244,4 +284,6 @@ def enrich(lat: float, lon: float, radius_km: float = 10.0) -> tuple[dict, list[
         finally:
             loop.close()
     except Exception as exc:  # pragma: no cover
-        return {}, [f"Geo-enrichment failed: {exc}"]
+        logger.warning("Geo-enrichment failed entirely: %s: %s", type(exc).__name__, exc)
+        return {}, ["Location-based data could not be retrieved right now. You can "
+                     "still enter values manually."], {}
