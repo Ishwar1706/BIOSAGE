@@ -475,3 +475,139 @@ def test_followup_survives_llm_failure_gracefully(seeded_database, stub_llm, mon
     )
     assert second.mode == "followup"
     assert "try again" in second.diagnosis.lower() or "couldn't reach" in second.diagnosis.lower()
+
+
+# ---------------------------------------------------------------------------
+# Profile-query handling — a question about what's already known must be
+# answered directly from storage, never via the reasoning pipeline.
+# ---------------------------------------------------------------------------
+def test_profile_query_detector_recognises_required_phrasings():
+    from app.agent.graph import _looks_like_profile_query
+
+    for phrase in [
+        "What information do you know about my site?",
+        "What have you stored about my land?",
+        "Show my current site profile.",
+        "What details have I already provided?",
+        "Summarize the known site information.",
+    ]:
+        assert _looks_like_profile_query(phrase), phrase
+
+
+def test_profile_query_detector_ignores_followups_and_new_data():
+    from app.agent.graph import _looks_like_profile_query
+
+    assert not _looks_like_profile_query("Summarize that in bullet points.")
+    assert not _looks_like_profile_query("Explain the second recommendation in simple language.")
+    assert not _looks_like_profile_query("I have 5 hectares of wheat, rainfall 420mm")
+    assert not _looks_like_profile_query("")
+
+
+def test_profile_query_returns_stored_site_values(seeded_database, stub_llm):
+    from app.agent.graph import run_agent
+
+    first = run_agent(
+        message="",
+        slots={"soil_organic_carbon": {"value": 0.3, "unit": "percent",
+                                        "provenance": "user_stated", "confidence": 0.9},
+               "rainfall_annual": {"value": 420, "unit": "mm_per_yr",
+                                    "provenance": "user_stated", "confidence": 0.8}},
+        context={"land_use_type": "cropland", "crop": "wheat"},
+        goals=["pollinator_abundance"],
+        area_hectares=5,
+    )
+    response = run_agent(
+        message="What information do you know about my site?",
+        session_id=first.session_id,
+    )
+    assert response.mode == "profile"
+    assert "5 hectares" in response.diagnosis
+    assert "wheat cropland" in response.diagnosis
+    assert "0.3" in response.diagnosis
+    assert "420" in response.diagnosis
+
+
+def test_profile_query_mode_is_profile(seeded_database, stub_llm):
+    from app.agent.graph import ensure_session, run_agent
+
+    session_id = ensure_session(None)
+    run_agent(message="", session_id=session_id,
+              slots={"soil_ph": {"value": 6.2, "provenance": "user_stated", "confidence": 0.9}},
+              context={"land_use_type": "pasture"})
+    response = run_agent(message="Show my current site profile.", session_id=session_id)
+    assert response.mode == "profile"
+
+
+def test_profile_query_produces_no_recommendations(seeded_database, stub_llm):
+    from app.agent.graph import run_agent
+
+    first = run_agent(
+        message="",
+        slots={"soil_organic_carbon": {"value": 0.3, "provenance": "user_stated", "confidence": 0.9},
+               "rainfall_annual": {"value": 420, "provenance": "user_stated", "confidence": 0.9}},
+        context={"land_use_type": "cropland"},
+        goals=["pollinator_abundance"],
+    )
+    assert first.recommendations  # sanity: the first turn did produce some
+
+    response = run_agent(
+        message="What have you stored about my land?", session_id=first.session_id
+    )
+    assert response.recommendations == []
+    assert response.causal_pathways == []
+    assert response.eligibility_trace == []
+    assert response.site_health == {}
+
+
+def test_profile_query_never_calls_synthesis(seeded_database, monkeypatch):
+    """The reasoning pipeline (and therefore the LLM) must never run for this intent."""
+    from app.agent import graph as agent_graph
+    from app.agent import nodes as agent_nodes
+
+    def stub_intake_only(system, user, *a, **kw):
+        if "structured-input parser" in system:
+            return {"slots": {}, "context": {}, "goals": [], "latitude": None,
+                     "longitude": None, "area_hectares": None, "region_note": ""}
+        raise AssertionError(f"chat_json should not be called for a profile query: {system[:60]}")
+
+    monkeypatch.setattr(agent_nodes, "chat_json", stub_intake_only)
+
+    session_id = agent_graph.ensure_session(None)
+    agent_graph.run_agent(
+        message="", session_id=session_id,
+        slots={"rainfall_annual": {"value": 420, "provenance": "user_stated", "confidence": 0.9}},
+        context={"land_use_type": "cropland"},
+    )
+    # If chat_json were called for the profile query below, the assertion
+    # inside stub_intake_only would raise and fail this test.
+    response = agent_graph.run_agent(
+        message="What information do you already know about my site?",
+        session_id=session_id,
+    )
+    assert response.mode == "profile"
+
+
+def test_profile_query_does_not_overwrite_the_stored_profile(seeded_database, stub_llm):
+    from app.agent.graph import load_session_state, run_agent
+
+    first = run_agent(
+        message="",
+        slots={"soil_organic_carbon": {"value": 0.3, "provenance": "user_stated", "confidence": 0.9}},
+        context={"land_use_type": "cropland"},
+    )
+    before = load_session_state(first.session_id)
+
+    run_agent(message="What do you know about my site?", session_id=first.session_id)
+
+    after = load_session_state(first.session_id)
+    assert after["slots"] == before["slots"]
+    assert after["context"] == before["context"]
+
+
+def test_profile_query_on_empty_profile_is_graceful(seeded_database):
+    from app.agent.graph import ensure_session, run_agent
+
+    session_id = ensure_session(None)
+    response = run_agent(message="What do you know about my site?", session_id=session_id)
+    assert response.mode == "profile"
+    assert "don't have any information" in response.diagnosis.lower()

@@ -234,7 +234,7 @@ class AnalysisResponse(BaseModel):
     """The full agent output."""
 
     session_id: str
-    mode: Literal["analysis", "clarify", "followup"] = "analysis"
+    mode: Literal["analysis", "clarify", "followup", "profile"] = "analysis"
     site_summary: str = ""
     diagnosis: str = ""
     recommendations: list[Recommendation] = Field(default_factory=list)

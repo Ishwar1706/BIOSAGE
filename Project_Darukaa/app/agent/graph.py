@@ -159,7 +159,7 @@ def load_session_state(session_id: str) -> dict[str, Any]:
             "last_trace": last_trace,
             "region_note": profile.region_note or "",
             "geo_enriched": bool(profile.geo_enriched),
-            "context": {},
+            "context": profile.context or {},
         }
 
 
@@ -185,6 +185,142 @@ _FOLLOWUP_PATTERNS = re.compile(
 
 def _looks_like_followup(message: str) -> bool:
     return bool(message.strip()) and bool(_FOLLOWUP_PATTERNS.search(message))
+
+
+# ---------------------------------------------------------------------------
+# Profile-query detection
+#
+# "What do you already know about my site?" is a request to READ the stored
+# profile, not a new site description and not a question about a previous
+# recommendation. It must never touch the reasoning pipeline: no causal
+# traversal, no eligibility check, no ranking, no retrieval, no LLM call.
+# The answer is assembled directly from `site_profiles`, deterministically.
+# ---------------------------------------------------------------------------
+_PROFILE_QUERY_PATTERNS = re.compile(
+    r"("
+    r"what (do you|have you) (know|got|stored) about (my|the) (site|land|farm|property)|"
+    r"what (information|details|data) (do you (already )?(know|have)|have (i|you) (already )?"
+    r"(told|shared|provided|stored))|"
+    r"show (my |the )?(current )?(site )?profile|"
+    r"what have (i|you) (already )?(told you|provided|shared|stored)|"
+    r"summar\w* (the |my )?(known )?site (information|profile|details)|"
+    r"what('?s| is) on file (for|about) my (site|land)|"
+    r"recap (my|the) site"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_profile_query(message: str) -> bool:
+    return bool(message.strip()) and bool(_PROFILE_QUERY_PATTERNS.search(message))
+
+
+def _provenance_phrase(slot: Any) -> str:
+    """'0.3 (user-provided, confidence 90%)' style suffix for one slot."""
+    if not isinstance(slot, dict):
+        return ""
+    provenance = slot.get("provenance", "")
+    confidence = slot.get("confidence")
+    source = slot.get("source", "")
+    label = {
+        "user_stated": "user-provided",
+        "measured_api": f"measured via {source}" if source else "measured",
+        "modelled": "modelled estimate",
+        "assumed": "assumed default",
+    }.get(provenance, provenance or "")
+    conf_text = f", confidence {confidence:.0%}" if isinstance(confidence, (int, float)) else ""
+    return f" ({label}{conf_text})" if label or conf_text else ""
+
+
+def _answer_profile_query(
+    session_id: str, message: str, prior: dict[str, Any], started: float
+) -> AnalysisResponse:
+    """Answer directly from the persisted site profile. No LLM, no pipeline.
+
+    Deliberately reuses only pure, side-effect-free helpers (Metric lookups,
+    `deficient_metrics`) — never the LangGraph nodes — so this path cannot
+    overwrite the stored profile and cannot fail on an LLM/API error.
+    """
+    from app.knowledge.scoring import _pretty_unit, deficient_metrics, slot_value
+    from app.models import Metric
+
+    slots = prior.get("slots") or {}
+    context = prior.get("context") or {}
+    goals = prior.get("goals") or []
+
+    with session_scope() as session:
+        metrics = {m.key: m for m in session.query(Metric).all()}
+        deficient = set(deficient_metrics(slots, metrics))
+
+    lines: list[str] = []
+
+    if prior.get("area_hectares"):
+        lines.append(f"Area: {prior['area_hectares']:g} hectares")
+
+    land_use = context.get("land_use_type")
+    crop = context.get("crop")
+    if land_use:
+        lines.append(f"Land use: {(crop + ' ' if crop else '')}{land_use}")
+
+    if prior.get("region_note"):
+        lines.append(f"Region: {prior['region_note']}")
+
+    if prior.get("latitude") is not None:
+        lines.append(f"Location: {prior['latitude']:.3f}, {prior['longitude']:.3f}")
+
+    for key, value in context.items():
+        if key in ("land_use_type", "crop", "gbif_radius_km"):
+            continue
+        if value in (None, "", False):
+            continue
+        lines.append(f"{key.replace('_', ' ').capitalize()}: {value}")
+
+    for key, slot in slots.items():
+        metric = metrics.get(key)
+        label = metric.display_name if metric else key.replace("_", " ").capitalize()
+        value = slot_value(slots, key)
+        unit = (slot.get("unit") if isinstance(slot, dict) else "") or (metric.unit if metric else "")
+        unit_text = _pretty_unit(unit) if unit and unit != "category" else ""
+        risk_note = " — below typical healthy range" if key in deficient else ""
+        lines.append(f"{label}: {value}{(' ' + unit_text) if unit_text else ''}{_provenance_phrase(slot)}{risk_note}")
+
+    if goals:
+        with session_scope() as session:
+            metrics2 = {m.key: m for m in session.query(Metric).all()}
+        goal_labels = [metrics2[g].display_name if g in metrics2 else g for g in goals]
+        lines.append("Goals: " + ", ".join(goal_labels))
+
+    if lines:
+        reply = "Here's what I currently have on file for your site:\n\n" + "\n".join(
+            f"- {line}" for line in lines
+        )
+    else:
+        reply = (
+            "I don't have any information about your site yet. Tell me about "
+            "it — land use, rainfall, soil condition, or anything else you "
+            "know — and I'll remember it for next time."
+        )
+
+    with session_scope() as session:
+        session.add(Message(session_id=session_id, role="user", content=message))
+        session.add(
+            Message(
+                session_id=session_id, role="assistant", content=reply,
+                trace={"mode": "profile"},
+            )
+        )
+
+    return AnalysisResponse(
+        session_id=session_id,
+        mode="profile",
+        diagnosis=reply,
+        profile={
+            "slots": slots, "context": context, "goals": goals,
+            "latitude": prior.get("latitude"), "longitude": prior.get("longitude"),
+            "area_hectares": prior.get("area_hectares"),
+        },
+        elapsed_seconds=round(time.perf_counter() - started, 2),
+    )
 
 
 def _answer_followup(
@@ -264,9 +400,14 @@ def run_agent(
 
     # A plain chat follow-up ("summarize that", "make it shorter") about an
     # existing analysis is answered directly, without re-running the pipeline.
-    # Structured input (slots/context/goals/coordinates) always means the user
-    # is providing new site data, so it never takes this path.
+    # A profile-information question ("what do you know about my site?") is
+    # answered directly from the stored profile — it never depends on a
+    # previous analysis existing. Structured input (slots/context/goals/
+    # coordinates) always means the user is providing new site data, so it
+    # never takes either of these paths.
     is_pure_chat = not any([slots, context, goals, latitude, longitude, area_hectares])
+    if is_pure_chat and _looks_like_profile_query(message):
+        return _answer_profile_query(session_id, message, prior, started)
     if is_pure_chat and _looks_like_followup(message) and prior.get("last_trace", {}).get("recommendations"):
         return _answer_followup(session_id, message, prior["last_trace"], prior, started)
 

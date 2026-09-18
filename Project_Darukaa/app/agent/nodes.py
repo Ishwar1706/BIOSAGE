@@ -859,6 +859,7 @@ def memory_writer_node(state: AgentState) -> dict:
             session.add(profile)
 
         profile.slots = state.get("slots") or {}
+        profile.context = state.get("context") or {}
         profile.goals = state.get("goals") or []
         profile.latitude = state.get("latitude")
         profile.longitude = state.get("longitude")

@@ -513,15 +513,22 @@ def render_recommendation(rec: dict, index: int) -> None:
     st.divider()
 
 
-def render_response(response) -> None:
-    """Render a full AnalysisResponse."""
+def render_response(response, render_key: str = "response") -> None:
+    """Render a full AnalysisResponse.
+
+    `render_key` must be a stable identifier (a message index, session id, or
+    similar) — NOT a value that changes on every rerun — because it is used
+    to give the PDF download button a unique widget key. Streamlit's history
+    replay means every past turn's `render_response` call happens again on
+    each rerun; without a stable per-call key, two turns that both show a
+    download button collide with `StreamlitDuplicateElementId`.
+    """
     payload = response.model_dump() if hasattr(response, "model_dump") else response
 
-    # --- follow-up branch ----------------------------------------------------
-    # A plain conversational answer about the previous turn — no new analysis
-    # was run, so there is nothing else to show (no dashboard, no cards, no
-    # reasoning trace for a turn that didn't recompute anything).
-    if payload["mode"] == "followup":
+    # --- follow-up / profile-query branches -----------------------------------
+    # Neither ran the reasoning pipeline for this turn, so there is nothing to
+    # show beyond the direct answer: no dashboard, no cards, no PDF button.
+    if payload["mode"] in ("followup", "profile"):
         st.write(payload.get("diagnosis", ""))
         return
 
@@ -599,6 +606,7 @@ def render_response(response) -> None:
         "📄 Download report (PDF)", data=pdf_bytes,
         file_name="biosage_report.pdf", mime="application/pdf",
         use_container_width=False,
+        key=f"download_report_{render_key}",
     )
 
     render_reasoning_trace(payload)
@@ -877,12 +885,12 @@ def main() -> None:
                     st.session_state.messages.append({"role": "user", "content": example})
                     st.rerun()
 
-        for message in st.session_state.messages:
+        for index, message in enumerate(st.session_state.messages):
             with st.chat_message(message["role"], avatar="🌿" if message["role"] == "assistant" else None):
                 if message["role"] == "user":
                     st.write(message["content"])
                 else:
-                    render_response(message["response"])
+                    render_response(message["response"], render_key=f"chat_{index}")
 
         if st.session_state.messages and st.session_state.messages[-1]["role"] == "user":
             with st.chat_message("assistant", avatar="🌿"):
@@ -967,7 +975,7 @@ def main() -> None:
                 response = execute(message="", slots=slots, context=context,
                                    goals=goals, area_hectares=area)
                 if response:
-                    render_response(response)
+                    render_response(response, render_key="json_form")
 
         else:
             default_payload = {
@@ -1005,7 +1013,7 @@ def main() -> None:
                         longitude=payload.get("longitude"),
                     )
                     if response:
-                        render_response(response)
+                        render_response(response, render_key="json_raw")
 
     # ---------------- Coordinates ------------------------------------------
     with tab_geo:
@@ -1044,7 +1052,7 @@ def main() -> None:
                 context={"land_use_type": land_use, "gbif_radius_km": radius},
             )
             if response:
-                render_response(response)
+                render_response(response, render_key="geo")
 
     # ---------------- Knowledge base ---------------------------------------
     with tab_kb:

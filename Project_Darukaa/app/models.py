@@ -271,6 +271,12 @@ class SiteProfile(Base):
     area_hectares: Mapped[float | None] = mapped_column(Float, nullable=True)
     region_note: Mapped[str] = mapped_column(Text, default="")
     slots: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Non-metric site facts: land_use_type, crop, is_irrigated, has_watercourse,
+    # slope_percent, labour_availability, soil_type. Previously this was only
+    # ever held in-memory for a single turn and never written to storage, so
+    # it silently disappeared as soon as the request completed — this column
+    # is what actually gives it multi-turn persistence.
+    context: Mapped[dict] = mapped_column(JSON, default=dict)
     goals: Mapped[list] = mapped_column(JSON, default=list)
     geo_enriched: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
