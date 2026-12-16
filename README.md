@@ -32,18 +32,6 @@ The deployed application currently uses:
 
 ---
 
-## Project Repository
-
-**Repository:**
-https://github.com/Ishwar1706/DARUKAA_EARTH_PROJECT
-
-**Application directory:**
-
-```text
-Project_Darukaa
-```
-
----
 
 ## Core Capabilities
 
